@@ -94,6 +94,15 @@ for (const dialog of document.querySelectorAll("dialog")) {
   });
 }
 function initials(name) { return name.split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase(); }
+// Generated-avatar policy (design.md): initials + at most one palette tint.
+const PALETTE = ["indigo","blue","teal","green","amber","orange","pink","purple"];
+function personById(id) { return state.people.find(p => p.id === id) || null; }
+function selfPerson() { return personById(state.user?.person_id); }
+function avatarClass(person, base) {
+  const b = base || "avatar";
+  return person && person.avatar_color ? b + " avatar-" + person.avatar_color : b;
+}
+function avatarNode(person, name) { return node("span", avatarClass(person), initials(name)); }
 function assigneeName(card) {
   const a = card.assignee;
   if (!a) return "Unassigned";
@@ -127,13 +136,61 @@ async function loadBoard() {
 async function loadPeople() {
   state.people = await api("/api/v1/people"); state.peopleReady = true;
   if(state.user){
-    const self=state.people.find(p=>p.id===state.user.person_id);
-    if(self){state.user.name=self.name;$("#account-open").replaceChildren(node("span","avatar",initials(self.name)),node("span","account-name",self.name));
+    const self=selfPerson();
+    if(self){state.user.name=self.name;$("#account-open").replaceChildren(avatarNode(self,self.name),node("span","account-name",self.name));
       $("#account-description").textContent=`${self.name} · @${state.user.username}${state.user.is_admin ? " · Workspace owner" : ""}`;}
   }
-  renderPeople(); renderPersonFilter(); renderBoard();
+  renderPeople(); renderPersonFilter(); renderBoard(); renderAccountProfile();
   const selected = state.cards.find(c => c.id === state.selected);
   if (selected) renderAssignee(selected);
+}
+function renderAccountProfile() {
+  const box = $("#account-profile"); if (!box) return;
+  const self = selfPerson();
+  box.replaceChildren();
+  if (!self || !state.user) return;
+  const head = node("div","profile-head");
+  const id = node("div","profile-id");
+  id.append(node("h3","",self.name),
+    node("p","muted small",`@${state.user.username}${state.user.is_admin ? " · Workspace owner" : " · Teammate"}`));
+  head.append(node("span",avatarClass(self)+" avatar-lg",initials(self.name)), id);
+  box.append(head);
+  if (self.responsibility) box.append(node("p","muted small",self.responsibility));
+  if (self.skills.length) {
+    const chips = node("div","skill-chips");
+    for (const s of self.skills) chips.append(node("span","skill-chip",s));
+    box.append(chips);
+  }
+  const mine = state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(self.id));
+  if (mine.length) {
+    const counts = {};
+    for (const c of mine) counts[c.stage] = (counts[c.stage] || 0) + 1;
+    box.append(node("p","muted small","On the board: " + STAGES.filter(s => counts[s]).map(s => `${counts[s]} in ${s}`).join(" · ")));
+  } else box.append(node("p","muted small","No cards assigned to you yet."));
+  const field = document.createElement("fieldset"); field.className = "avatar-picker";
+  const legend = document.createElement("legend"); legend.textContent = "Avatar colour"; field.append(legend);
+  const row = node("div","color-row");
+  const swatch = (cls, label, active, pick) => {
+    const b = button("", "color-swatch " + cls);
+    b.title = label; b.setAttribute("aria-label", label);
+    b.setAttribute("aria-pressed", active ? "true" : "false");
+    b.addEventListener("click", () => saveAvatarColor(pick));
+    return b;
+  };
+  row.append(swatch("swatch-none","Default colour", !self.avatar_color, ""));
+  for (const name of PALETTE) row.append(swatch("swatch-"+name, name+" colour", self.avatar_color === name, name));
+  field.append(row); box.append(field);
+  box.append(node("p","muted small","Generated avatars only: initials plus one palette colour. The board never stores photo uploads."));
+}
+async function saveAvatarColor(color) {
+  const self = selfPerson(); if (!self) return;
+  try {
+    const updated = await api(`/api/v1/people/${self.id}`, json("PUT",
+      {name:self.name, skills:self.skills, responsibility:self.responsibility, avatar_color:color}));
+    state.people = state.people.map(p => p.id === updated.id ? updated : p);
+    renderAccountProfile(); renderPeople(); renderBoard();
+    notify("#account-message", color ? `Avatar colour set to ${color}.` : "Avatar colour reset to default.");
+  } catch (e) { notify("#account-message", e.message, true); }
 }
 function renderPersonFilter() {
   const select = $("#person-filter"); const value = select.value;
@@ -184,9 +241,10 @@ function renderBoard() {
       article.append(label,title);
       const bottom = node("div","card-bottom");
       const assign = button("", "member-chip"); const name = assigneeName(card);
+      const aPerson = card.assignee ? personById(card.assignee.identifier) : null;
       assign.setAttribute("aria-label",`Assign ${card.title}. Current: ${name}`);
       assign.title = name;
-      assign.append(node("span", card.assignee ? "avatar" : "avatar avatar-none", card.assignee ? initials(name) : ""));
+      assign.append(node("span", aPerson ? avatarClass(aPerson) : (card.assignee ? "avatar" : "avatar avatar-none"), card.assignee ? initials(name) : ""));
       assign.addEventListener("click", async () => {
         try {await openCard(card.id,assign); $("#assignee-select").focus();} catch(e) {notify("#message",e.message,true);}
       });
@@ -359,7 +417,7 @@ function renderPeople() {
         $("#invite-url").value=url.href;notify("#invite-message");showDialog($("#invite-dialog"),invite);
       }));controls.append(invite);
     }
-    row.append(node("span","avatar",initials(p.name)),copy,controls); list.append(row);
+    row.append(avatarNode(p, p.name),copy,controls); list.append(row);
   }
 }
 function resetPersonForm() {
@@ -411,7 +469,7 @@ function renderThread(items,scrollToEnd=false) {
   if (!items.length) container.append(node("p","muted","No replies yet. Start the discussion."));
   for (const item of items) {
     const row=node("article","thread-message");
-    const avatar=node("span","avatar",initials(item.author));
+    const avatar=node("span",avatarClass(personById(item.author_id)),initials(item.author));
     const copy=node("div","thread-copy");
     const header=node("div","thread-message-header");header.append(node("strong","",item.author));
     if(!item.user_id)header.append(node("span","legacy-label","Legacy comment"));
@@ -434,7 +492,8 @@ async function openThread(id,opener) {
   if (version!==state.threadVersion)return;
   state.threadId=id;$("#thread-reference").textContent=`Discussion · Card #${id}`;
   $("#thread-title").textContent=card.title;$("#thread-text").value="";
-  $("#composer-avatar").textContent=initials(state.user.name);$("#composer-name").textContent=state.user.name;
+  const me=selfPerson();
+  $("#composer-avatar").textContent=initials(state.user.name);if(me)$("#composer-avatar").className=avatarClass(me);$("#composer-name").textContent=state.user.name;
   $("#thread-messages").dataset.signature="";$("#thread-messages").textContent="Loading replies…";
   notify("#thread-status");showDialog($("#thread-dialog"),opener);
   try {await refreshThread(true);} catch(e){notify("#thread-status",e.message,true);}
@@ -672,7 +731,8 @@ $("#chat-form").addEventListener("submit",event=>{
 });
 async function enterWorkspace(user) {
   state.user=user;$("#auth-screen").hidden=true;$("#workspace").hidden=false;
-  $("#account-open").replaceChildren(node("span","avatar",initials(user.name)),node("span","account-name",user.name));
+  const selfNow=personById(user.person_id);
+  $("#account-open").replaceChildren(selfNow?avatarNode(selfNow,user.name):node("span","avatar",initials(user.name)),node("span","account-name",user.name));
   $("#person-form").hidden=!user.is_admin;
   $("#account-description").textContent=`${user.name} · @${user.username}${user.is_admin ? " · Workspace owner" : ""}`;
   await loadProjects();await Promise.all([loadBoard(),loadPeople()]);

@@ -16,6 +16,9 @@ class PersonInput(BaseModel):
     name: NonBlankText = Field(max_length=100)
     skills: list[NonBlankText] = Field(default_factory=list, max_length=30)
     responsibility: str = Field(default="", max_length=2000)
+    # Generated-avatar policy: the person picks one of the eight palette
+    # colors from design.md (empty = default accent ground). No image uploads.
+    avatar_color: str = Field(default="", pattern="^(indigo|blue|teal|green|amber|orange|pink|purple)?$")
 
 
 class PersonRead(PersonInput):

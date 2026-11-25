@@ -124,7 +124,7 @@ Transactional **SQLite snapshot** pattern:
 |---|---|
 | `main.py` | App assembly, security middleware, static serving, `/health` |
 | `auth.py` | Owner setup, login/logout, scrypt passwords, hashed 30-day session cookies, hashed one-use 48h invitations, persistent login throttling |
-| `team.py` | People CRUD + `PATCH /cards/{id}/assignee` (human-kind assignee) |
+| `team.py` | People CRUD (incl. `avatar_color` for generated avatars) + `PATCH /cards/{id}/assignee` (human-kind assignee) |
 | `cards.py` | Card CRUD, stage machine, prerequisite Building guard, comments (server-controlled author), cascade-safe delete |
 | `schemas.py` | `NonBlankText` (strip + must contain a *visible printable* char), Card/Comment models, `CardStage` enum |
 | `assistant.py` | Chat (discuss/plan/assign) + the acting agent (tools; reads run, writes stage); immutable proposals, confirm/cancel, receipts, context fingerprinting, prompt-injection defense |
@@ -712,7 +712,9 @@ no secrets committed, documented limitations.
   `list_models.py`, `try_model.py` (two-turn smoke test), `ignore-private-files.ps1`
   (append-only .gitignore), Week-4 CLIs `ingest_documents.py`, `search_documents.py`,
   `index_documents.py`, `search_semantic.py`, **`import_chunks.py`** (library bridge),
-  **`answer_questions.py`** (grounded QA + comparison + failure collection).
+  **`answer_questions.py`** (grounded QA + comparison + failure collection),
+  **`seed_demo.py`** (demo people over HTTP — the one seeding script that is safe to run
+  *while* the server runs, unlike the direct-DB importers).
 - **`eval/`**: `questions.json` (tracked gold questions) + `results/` (gitignored run
   artifacts), + `day19/` (30-question Reference-PRD gold set, three committed result JSONs,
   and `eval_report.md`; the local `env.json`/logs stay gitignored).
@@ -744,7 +746,7 @@ no secrets committed, documented limitations.
 | Knowledge library | ≤60 documents, ≤3000 passages, ≤2500 chars/passage, ≤20 docs & 800 chunks per save, search limit ≤10, single-flight embedding, RAG block top-5 passages inside the 48k combined chat cap |
 | Projects | ≤100, name ≤80 unique casefold, 8 colors, deletion preview 600s, exact-name confirm |
 | Accounts | 30-day sessions, 48h invites, 20 fails/15min per IP+username, passwords 12–128, usernames `[a-z0-9_.-]{3,40}` |
-| People | name ≤100, skills ≤30, responsibility ≤2000 |
+| People | name ≤100, skills ≤30, responsibility ≤2000, avatar_color ∈ 8 palette names or "" |
 
 ---
 
