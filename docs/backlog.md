@@ -82,6 +82,10 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 6. Where do the six stage colors live and what is the design.md extension law?
 7. How does the merged `integrate/recheck-fixes` history read — why one merge commit
    per branch and what drifted between branches that needed reconciliation?
+8. Why does changing `styles.css` do nothing in the browser until `?v=` in
+   `index.html` is bumped — which half of the page is `no-store` and which half is
+   cached, and what did the "it got worse" screenshot-state actually mix?
+   (New HTML + old cached CSS.)
 
 ## Done (also new)
 

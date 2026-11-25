@@ -66,6 +66,10 @@ python -m pytest tests/test_cards.py -q      # single file (same for -k selector
   are vendored in `frontend/vendor` (no npm, no CDN, no build step). UI work is
   governed by **`design.md`** — the token contract; values not in it must be added
   there (and to `:root`) in the same PR before use.
+- `index.html` cache-busts `app.js`/`styles.css` with a `?v=` query. The HTML itself is
+  served `no-store` but the assets are cached under that URL — **every PR touching the
+  frontend must bump `?v=` in the same commit**, or browsers mix new markup with old
+  CSS/JS (seen 25 Nov: "it got worse" = sidebar HTML + cached pre-sidebar stylesheet).
 - API contract changes must update backend and frontend **together** — a cached old
   frontend against new backend returns 422s (docs blame Ctrl+F5 for this).
 - Security middleware rejects cross-origin/cross-site `/api/` mutations and requires
