@@ -1,4 +1,4 @@
-:root{color-scheme:light;--bg:#f3f4f6;--panel:#ffffff;--ink:#1a1b1e;--muted:#71767c;--line:#e4e6e9;--accent:#4f46e5;--accent-soft:#eef0fe;--accent-contrast:#ffffff;--error:#b42318;--shadow-sm:0 1px 2px rgb(16 24 40/.06);--shadow:0 1px 3px rgb(16 24 40/.08),0 4px 14px rgb(16 24 40/.06);--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;--r-sm:8px;--r:12px;--r-lg:16px;--r-pill:999px;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--sans:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"Cascadia Code",Consolas,monospace}
+:root{color-scheme:light;--bg:#f3f4f6;--panel:#ffffff;--ink:#1a1b1e;--muted:#71767c;--line:#e4e6e9;--accent:#4f46e5;--accent-soft:#eef0fe;--accent-contrast:#ffffff;--error:#b42318;--shadow-sm:0 1px 2px rgb(16 24 40/.06);--shadow:0 1px 3px rgb(16 24 40/.08),0 4px 14px rgb(16 24 40/.06);--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;--r-sm:8px;--r:12px;--r-lg:16px;--r-pill:999px;--serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;--sans:system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"Cascadia Code",Consolas,monospace;--avatar-lg:56px}
 /* Theme engine: default (no attribute) follows the OS via the media query;
    data-theme="light"/"dark" forces a choice for a future clickable toggle.
    The dark token set is intentionally repeated for both so auto and manual
@@ -108,3 +108,26 @@ dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);bor
 .chat-options-menu button{min-height:36px;font-size:13px;text-align:left}
 .assistant-notice{margin:0 0 var(--space-3)}
 @media(max-width:760px){.app-bar{gap:var(--space-2)}.brand-name{display:none}.ai-field{min-width:100%}.chat-options-menu{right:0;left:auto}}
+/* Profiles: generated avatars carry at most one documented palette tint
+   (design.md — avatar colour is a person field, never an uploaded image). */
+.avatar-lg{width:var(--avatar-lg);height:var(--avatar-lg);font-size:20px}
+.avatar-indigo{background:#eeefff;color:#4333b8}.avatar-blue{background:#e8f1ff;color:#184b94}
+.avatar-teal{background:#e2f5f2;color:#17665e}.avatar-green{background:#eaf4e7;color:#396326}
+.avatar-amber{background:#fff2cc;color:#795200}.avatar-orange{background:#ffebdf;color:#944600}
+.avatar-pink{background:#fce6ef;color:#92395c}.avatar-purple{background:#f1e8ff;color:#703b9d}
+.profile-head{display:flex;gap:var(--space-4);align-items:center;margin:var(--space-4) 0 var(--space-2)}
+.profile-head .profile-id h3{margin:0 0 2px}
+.skill-chips{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:var(--space-2) 0}
+.skill-chip{background:var(--accent-soft);color:var(--accent);border-radius:var(--r-pill);padding:4px 12px;font-size:12px;font-weight:600}
+.avatar-picker{border:0;padding:0;margin:var(--space-4) 0 0}
+.avatar-picker legend{font-size:14px;font-weight:600;padding:0;margin-bottom:var(--space-2)}
+.color-row{display:flex;gap:var(--space-2);flex-wrap:wrap}
+.color-swatch{position:relative;width:44px;height:44px;min-height:0;padding:0;border:0;background:transparent}
+.color-swatch:hover{background:transparent;border:0}
+.color-swatch::after{content:"";position:absolute;left:8px;top:8px;width:28px;height:28px;border-radius:50%;background:var(--line);box-shadow:inset 0 0 0 1px rgb(0 0 0/.08)}
+.swatch-indigo::after{background:#eeefff}.swatch-blue::after{background:#e8f1ff}
+.swatch-teal::after{background:#e2f5f2}.swatch-green::after{background:#eaf4e7}
+.swatch-amber::after{background:#fff2cc}.swatch-orange::after{background:#ffebdf}
+.swatch-pink::after{background:#fce6ef}.swatch-purple::after{background:#f1e8ff}
+.swatch-none::after{background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--muted)}
+.color-swatch[aria-pressed="true"]::after{outline:3px solid var(--accent);outline-offset:2px}

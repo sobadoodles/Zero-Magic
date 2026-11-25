@@ -83,6 +83,17 @@ def test_edit_person():
     assert response.json()["skills"] == ["Vue", "TypeScript"]
 
 
+def test_avatar_color_field():
+    person = make_person()
+    assert person["avatar_color"] == ""
+    ok = client.put(f"/api/v1/people/{person['id']}", json={
+        "name": "Sara", "skills": ["Vue"], "responsibility": "UI", "avatar_color": "teal"})
+    assert ok.status_code == 200 and ok.json()["avatar_color"] == "teal"
+    bad = client.put(f"/api/v1/people/{person['id']}", json={
+        "name": "Sara", "skills": ["Vue"], "responsibility": "UI", "avatar_color": "neon pink"})
+    assert bad.status_code == 422
+
+
 def test_blank_person_rejected():
     before = client.get("/api/v1/people").json()
     assert client.post("/api/v1/people", json={"name": "   "}).status_code == 422
