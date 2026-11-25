@@ -53,6 +53,8 @@ with connection() as db:
     CREATE TABLE IF NOT EXISTS prd_revisions (prd_id TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(prd_id,revision));
     CREATE TABLE IF NOT EXISTS prd_generation_requests (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, started_at REAL NOT NULL, active INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS prd_requests_user ON prd_generation_requests(user_id,started_at);
+    CREATE TABLE IF NOT EXISTS model_calls (user_id INTEGER NOT NULL, route TEXT NOT NULL, started_at REAL NOT NULL);
+    CREATE INDEX IF NOT EXISTS model_calls_user ON model_calls(user_id,started_at);
     CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE,

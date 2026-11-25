@@ -77,7 +77,7 @@ def docx(text='Members can update their profile.'):
 def reset():
     with storage.lock, storage.connection() as db:
         for table in ('api_tokens', 'sessions', 'invitations', 'users', 'login_attempts',
-                      'prd_generation_requests', 'prd_revisions', 'prds', 'proposals',
+                      'prd_generation_requests', 'prd_revisions', 'prds', 'model_calls', 'proposals',
                       'comments', 'cards', 'people', 'counters', 'projects',
                       'doc_files', 'doc_chunks', 'doc_vectors'):
             db.execute(f'DELETE FROM {table}')

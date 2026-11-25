@@ -351,16 +351,24 @@ requires documented limitations.
 - **In the repo:** the **core design law** is the mitigation — nothing writes
   to the board without an explicit, account-bound, expiring preview →
   approval → idempotent receipt (ADR-001 §"Top three -ilities"). Concretely:
-  proposal TTL 30 min, ≤200 stored, batch size ≤12; permanent project
-  deletion is only reachable through a 600 s typed-name preview + snapshot
-  re-digest; broken disk restores both SQLite and memory; PRD breakdown has
-  a durable `prd_generation_requests` reservation table so a crash cannot
-  leak quota.
-- **Status:** **Mitigated (prototype scope)** — the law is enforced by code,
-  tests, and the design; the "prototype" label only means the threat model is
+  proposal TTL 30 min, ≤200 pending previews per account (the old shared
+  cap was DoS-able — BUG-7), batch size ≤12; permanent project deletion is
+  only reachable through a 600 s typed-name preview + snapshot re-digest;
+  broken disk restores both SQLite and memory; the PRD breakdown has a
+  durable `prd_generation_requests` reservation table so a crash cannot
+  leak quota; every other route that pays for a model call charges a
+  shared per-account `model_calls` budget (20/min across chat, the agent
+  and the three grounded-ask routes — switching routes does not reset it;
+  `app/model_limit.py`), so neither a crash nor a careless member can
+  spend the team's quota unbounded (BUG-7's rate-limit half).
+- **Status:** **Mitigated (prototype scope)** — the law, the per-account
+  previews cap and the model budgets are enforced by code and tests; the "prototype" label only means the threat model is
   *local single-tenant*, not public-internet multi-tenant.
 - `tests/test_projects.py` (deletion preview invalidation + snapshot
-  re-check), `tests/test_persistent_workspace.py::test_batch_rolls_back_on_disk_failure`.
+  re-check), `tests/test_persistent_workspace.py::test_batch_rolls_back_on_disk_failure`,
+  `tests/test_model_rate_limits.py` (budget enforced before the provider
+  call, rolling window, per-account isolation, one budget shared across
+  routes, free 4xx denials, per-user previews cap).
 
 ## A05 — Security Misconfiguration
 - **Risk:** verbose errors leak internals; permissive hosts; missing headers.

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from app import storage
 from app.auth import require_user
+from app.model_limit import reserve_model_call
 from app.schemas import NonBlankText
 
 router=APIRouter(prefix='/api/v1/projects', tags=['Projects'], dependencies=[Depends(require_user)])
@@ -166,12 +167,13 @@ class ProjectAskInput(BaseModel):
 
 
 @router.post('/{project_id}/ask')
-def ask_project(project_id:UUID, payload:ProjectAskInput):
+def ask_project(project_id:UUID, payload:ProjectAskInput, user=Depends(require_user)):
     """Alias of /api/v1/boards/{id}/ask (a board is a project here): the same strict
     grounded answer contract from knowledge.perform_ask, scoped to this project's
     ready documents plus workspace-wide ones. Unknown project -> 404; provider failure
-    -> 503; never a guess."""
+    -> 503; never a guess. Charged to the caller's per-minute model budget."""
     ident = project_for(str(project_id))['id']
+    reserve_model_call(user["id"], "projects/ask")
     from app import knowledge
     return {'question':payload.question, 'project':{'id':ident,'name':storage.projects[ident]['name']},
             'mode':payload.mode, **knowledge.perform_ask(payload.question, ident, payload.mode, payload.limit)}

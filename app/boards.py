@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import knowledge, storage
 from app.auth import require_user
+from app.model_limit import reserve_model_call
 from app.schemas import NonBlankText
 
 router = APIRouter(prefix="/api/v1/boards", tags=["Boards"], dependencies=[Depends(require_user)])
@@ -66,11 +67,13 @@ def upload_board_document(board_id: UUID, payload: knowledge.IngestInput, user=D
 
 
 @router.post("/{board_id}/ask")
-def ask_board(board_id: UUID, payload: BoardAskInput):
+def ask_board(board_id: UUID, payload: BoardAskInput, user=Depends(require_user)):
     """Answer ONLY from this board's ready documents (plus workspace-wide ones), citing
     document, page, and the quoted passage for every claim; plainly not-found otherwise.
+    Charged to the caller's per-minute model budget (app/model_limit.py).
     """
     ident = board(board_id)["id"]
+    reserve_model_call(user["id"], "boards/ask")
     return {"question": payload.question,
             "board": {"id": ident, "name": storage.projects[ident]["name"]},
             "mode": payload.mode,
