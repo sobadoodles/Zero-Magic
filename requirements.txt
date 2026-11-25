@@ -33,7 +33,7 @@ httpx==0.28.1
 
 # Document parsing (PDF + hardened DOCX; child process runs `-E -P` without
 # the API key in its env — see app/documents.py and OWASP A03/A10) ------------
-pypdf==6.19.0
+pypdf==6.21.4
 defusedxml==0.7.1
 
 # Embeddings for /knowledge/embed (lazily imported; first run downloads ~80 MB
