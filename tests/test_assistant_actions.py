@@ -390,3 +390,43 @@ def test_fresh_preview_cannot_repeat_existing_title(monkeypatch):
     assert response.status_code==409
     assert len(storage.cards)==1
     assert assistant.proposals=={}
+
+
+# --- the dashboard's pending-previews list -----------------------------------
+
+def test_proposals_list_shows_only_pending_mine(monkeypatch):
+    owner,response=preview(monkeypatch)
+    proposal_id=response.json()["proposal"]["id"]
+    listed=client.get("/api/v1/assistant/proposals").json()["proposals"]
+    assert [p["id"] for p in listed]==[proposal_id]
+    assert listed[0]["status"]=="pending" and listed[0]["kind"]=="cards"
+    # An expired draft leaves the list even while its record still says pending
+    # (the BUG-12 context: confirm() refuses it with 410; the feed must too).
+    assistant.proposals[proposal_id]["expires"]=time.time()-1
+    assert client.get("/api/v1/assistant/proposals").json()["proposals"]==[]
+
+
+def test_proposals_list_drops_confirmed(monkeypatch):
+    owner,response=preview(monkeypatch)
+    proposal_id=response.json()["proposal"]["id"]
+    assert approve(owner,proposal_id).status_code==200
+    assert client.get("/api/v1/assistant/proposals").json()["proposals"]==[]
+
+
+def test_proposals_list_is_scoped_to_the_account(monkeypatch):
+    owner,response=preview(monkeypatch)
+    proposal_id=response.json()["proposal"]["id"]
+    person=client.post("/api/v1/people",json={"name":"Mina","skills":["QA"]}).json()
+    invite=client.post("/api/v1/auth/invitations",json={"person_id":person["id"]}).json()
+    mina=TestClient(app)
+    accepted=mina.post("/api/v1/auth/accept-invite",json={
+        "username":"mina","password":"test-passphrase-12345","token":invite["token"]})
+    assert accepted.status_code==201,accepted.text
+    drafted=mina.post("/api/v1/assistant/chat",json={
+        "conversation_id":str(uuid4()),"mode":"plan",
+        "messages":[{"role":"user","content":"Plan it."}],"target_card_ids":[]})
+    assert drafted.status_code==200,drafted.text
+    # Owner sees only the owner's draft; mina sees only hers — by construction.
+    assert [p["id"] for p in client.get("/api/v1/assistant/proposals").json()["proposals"]]==[proposal_id]
+    theirs=mina.get("/api/v1/assistant/proposals").json()["proposals"]
+    assert len(theirs)==1 and theirs[0]["id"]!=proposal_id

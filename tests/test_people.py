@@ -83,6 +83,30 @@ def test_edit_person():
     assert response.json()["skills"] == ["Vue", "TypeScript"]
 
 
+def test_person_comments_feed():
+    person = make_person()
+    card = client.post("/api/v1/cards", json={"title": "Ship the dashboard",
+                                              "goal": "activity"}).json()
+    assert client.post(f"/api/v1/cards/{card['id']}/comments",
+                       json={"text": "Working on it."}).status_code == 201
+    # The demo person has nothing to show yet.
+    assert client.get(f"/api/v1/people/{person['id']}/comments").json()["comments"] == []
+    owner = [p for p in client.get("/api/v1/people").json() if p["name"] == "Test Owner"][0]
+    feed = client.get(f"/api/v1/people/{owner['id']}/comments").json()
+    assert feed["person_id"] == owner["id"] and len(feed["comments"]) == 1
+    item = feed["comments"][0]
+    assert item["card_id"] == card["id"] and item["card_title"] == "Ship the dashboard"
+    assert item["text"] == "Working on it."
+    # Long text is truncated to 200 chars; newest first; unknown person 404; bad limit 422.
+    assert client.post(f"/api/v1/cards/{card['id']}/comments",
+                       json={"text": "y" * 300}).status_code == 201
+    feed = client.get(f"/api/v1/people/{owner['id']}/comments").json()
+    assert feed["comments"][0]["text"] == "y" * 200
+    assert len(feed["comments"]) == 2
+    assert client.get("/api/v1/people/424242/comments").status_code == 404
+    assert client.get(f"/api/v1/people/{owner['id']}/comments?limit=0").status_code == 422
+
+
 def test_avatar_color_field():
     person = make_person()
     assert person["avatar_color"] == ""

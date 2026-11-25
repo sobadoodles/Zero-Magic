@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import storage
@@ -66,6 +66,30 @@ def update_person(person_id: int, payload: PersonInput, user=Depends(require_use
     with storage.connection() as db:
         has_login = db.execute("SELECT 1 FROM users WHERE person_id=?", (person_id,)).fetchone() is not None
     return {**person, "has_login": has_login}
+
+
+@router.get("/people/{person_id}/comments")
+@storage.synchronized
+def person_comments(person_id: int, limit: int = Query(default=20, ge=1, le=50)):
+    """Recent comments written by this person, newest first — the activity
+    feed for profile pages. Workspace-visible like the cards themselves
+    (this board has no per-card privacy); text is truncated to 200 chars
+    because the full thread always lives on the card. Orphans (comment on a
+    since-deleted card) are skipped."""
+    if person_id not in people:
+        raise HTTPException(404, "Person not found")
+    items = []
+    for comment in storage.comments.values():
+        if comment.get("author_id") != person_id:
+            continue
+        card = storage.cards.get(comment["card_id"])
+        if card is None:
+            continue
+        items.append({"id": comment["id"], "card_id": comment["card_id"],
+                      "card_title": card["title"],
+                      "text": comment["text"][:200], "created_at": comment["created_at"]})
+    items.sort(key=lambda item: item["created_at"], reverse=True)
+    return {"person_id": person_id, "comments": items[:limit]}
 
 
 @router.patch("/cards/{card_id}/assignee")

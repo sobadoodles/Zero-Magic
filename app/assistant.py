@@ -437,6 +437,22 @@ def cancel(proposal_id: UUID, payload: Cancellation, user=Depends(require_user))
         return {"status": "cancelled", "message": "Proposal dismissed. No changes were applied."}
 
 
+@router.get("/proposals")
+@storage.synchronized
+def list_pending_proposals(user=Depends(require_user)):
+    """This account's pending previews, newest first — so a dashboard can say
+    "N drafts await your approval" without holding a chat session open.
+    Account-bound BY CONSTRUCTION (there is no id parameter to guess);
+    expired and superseded drafts are skipped here, matching confirm's rules.
+    """
+    now = time.time()
+    mine = [record for record in proposals.values()
+            if record.get("user_id") == user["id"]
+            and record["status"] == "pending" and record["expires"] >= now]
+    mine.sort(key=lambda record: record["expires"], reverse=True)
+    return {"proposals": [public_proposal(record) for record in mine[:25]]}
+
+
 # --- acting agent: read tools run now, write tools preview -> confirm ----------------
 
 AGENT_MAX_ROUNDS = 4
