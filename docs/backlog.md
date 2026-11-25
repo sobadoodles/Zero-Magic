@@ -24,7 +24,11 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 
 ## 🔨 In progress
 
-- [ ] Me/Team frontend views (HTML done; JS renderers + CSS + design.md section pending)
+- [x] Me/Team frontend views — committed `9d94bd3`
+- [ ] Visual language from `ui ux/` references (decided 25 Nov: hybrid palette —
+      indigo accent kept, warm paper neutrals + yellow attention token; left
+      sidebar navigation). Slices: A tokens → B sidebar → C Me-dashboard →
+      D team/board polish → E auth screen. A–B in progress.
 
 ## ⬜ Next (agreed queue, in order)
 
@@ -74,6 +78,12 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 6. Where do the six stage colors live and what is the design.md extension law?
 7. How does the merged `integrate/recheck-fixes` history read — why one merge commit
    per branch and what drifted between branches that needed reconciliation?
+
+## Done (also new)
+
+| Item | Where |
+|---|---|
+| Me dashboard + Team roster views (tabs v1) | `9d94bd3` |
 
 ## Parking lot (ideas not committed)
 

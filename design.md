@@ -16,24 +16,45 @@ whichever, in the PR that touches the other.
 
 | Token | Value | Meaning |
 |---|---|---|
-| `--bg` | `#f3f4f6` | Page background; also recessed fills (inputs, bubbles) |
-| `--panel` | `#ffffff` | Surfaces: cards, dialogs, chips |
-| `--ink` | `#1a1b1e` | Primary text |
-| `--muted` | `#71767c` | Secondary text, counts, empty states; also the resting input border |
-| `--line` | `#e4e6e9` | Hairlines, dividers, card borders |
-| `--accent` | `#4f46e5` | Action color: primary buttons, links, focus ring, "you are here" |
+| `--bg` | `#f4f1ea` | Page background — warm paper, from `ui ux/` refs; also recessed fills (inputs, bubbles) |
+| `--panel` | `#fffdf8` | Surfaces: cards, dialogs, chips |
+| `--ink` | `#201d1a` | Primary text |
+| `--muted` | `#78716a` | Secondary text, counts, empty states; also the resting input border |
+| `--line` | `#e3dccf` | Hairlines, dividers, card borders |
+| `--accent` | `#4f46e5` | Action color: primary buttons, links, focus ring, "you are here" (indigo kept by mentor decision, 25 Nov) |
 | `--accent-soft` | `#eef0fe` | Accent tint: hover fills, selected chip backgrounds, avatar ground |
 | `--accent-contrast` | `#ffffff` | Text on accent fills |
 | `--error` | `#b42318` | Danger text/borders only; destructive confirmations |
+| `--attention` | `#f3df7c` | Soft yellow — **a human must act**: pending-approval badges, due-soon highlights (LeaseFlow's signature cue). Never a button fill |
+| `--attention-ink` | `#5a4a12` | Text on attention fills |
 
 ### Color (dark)
 
 Auto via `prefers-color-scheme:dark`, or forced with
 `data-theme="dark|light"` on `<html>`. Same token names, these values:
-`--bg #0e0f13`, `--panel #15171d`, `--ink #ecebef`, `--muted #a8abb2`,
-`--line #333742`, `--accent #b1baff`, `--accent-soft #22263e`,
-`--accent-contrast #0e0f13`, `--error #ffaaaa`. Components never pick a
-theme; they consume tokens and the engine decides.
+`--bg #16130e`, `--panel #1f1b15`, `--ink #ece7dd`, `--muted #a39a8d`,
+`--line #373126`, `--accent #b1baff`, `--accent-soft #22263e`,
+`--accent-contrast #16130e`, `--error #ffaaaa`, `--attention #d9c25c`,
+`--attention-ink #241d07`. Components never pick a theme; they consume
+tokens and the engine decides.
+
+## References — `ui ux/`
+
+The visual source material (kept untracked in `ui ux/`, analysed 25 Nov):
+
+| File | Adopted as |
+|---|---|
+| `b452fe0d…jpg` "LeaseFlow" | Attention-yellow semantics (`--attention`), dashboard composition (KPI strip → stage row → human-queue card with count badge → right rail), left sidebar with a **top workspace-switcher slot** reserved for environments v2 |
+| `b685c85d…jpg` "intelly" | Sidebar nav grouping (WORKSPACE/TOOLS sections), segmented-control habit (Today/Week/Month → our range pickers), calendar layout = future KPI home |
+| `2a22f6e5…jpg` component kit | State dictionary: default/focused/error/filled inputs, hover/pressed buttons, empty state with line-art, elevation samples. **Its margin hex labels are AI-garbled (`AAS17AF`…) — we sampled colours from the pixels; never copy those strings** |
+| `ffc5c5c5…jpg` warm bento | Card rhythm: pill headers on panels, quote-mark block motif (future: comment highlight) |
+| `104df59c…jpg` pastel folders | Environment icons (folders = team spaces) for the v2 launcher; pastel set seeds future chart colours |
+| `77abb87c…jpg` window doodle | Auth-screen motif + "opening/environments" metaphor (Slice E) |
+
+Palette decision of record (mentor, 25 Nov): **hybrid** — indigo accent and
+the dark engine stay; neutrals went warm-paper and `--attention` was born.
+The reference black-pill primary buttons were **not** adopted (accent stays
+the primary fill); revisit only via a design.md PR.
 
 ### Stage identity
 
