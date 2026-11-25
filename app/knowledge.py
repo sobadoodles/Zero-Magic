@@ -19,6 +19,7 @@ from app import storage
 from app.auth import require_user
 from app.document_chunks import normalize_for_search
 from app.document_search import search_chunks
+from app.model_limit import reserve_model_call
 from app.schemas import NonBlankText
 from app.semantic_search import MODEL_NAME, cosine_similarity
 
@@ -332,12 +333,14 @@ def perform_ask(question, project_id, mode, limit):
 
 
 @router.post("/ask")
-def ask_library(payload: AskInput):
+def ask_library(payload: AskInput, user=Depends(require_user)):
     """Grounded question answering over the library (optionally board-scoped).
 
     Answers ONLY from retrieved passages, with document/page/quote citations, or a
     plain not-found statement. Provider/contract failures return 503 — never a guess.
+    Charged to the caller's per-minute model budget (app/model_limit.py).
     """
+    reserve_model_call(user["id"], "knowledge/ask")
     return {"question": payload.question, "project_id": payload.project_id, "mode": payload.mode,
             **perform_ask(payload.question, payload.project_id, payload.mode, payload.limit)}
 

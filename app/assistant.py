@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from app import cards, storage, team
 from app.llm import ModelUnavailableError, ask_model, ask_model_tools
+from app.model_limit import reserve_model_call
 from app.schemas import CardCreate, CardStageUpdate, CommentCreate, NonBlankText
 from app.domain.card_state import blocked_prerequisites, legal_next
 
@@ -143,8 +144,13 @@ def save_proposal(kind, data, payload, baseline, user_id):
         for key in list(proposals):
             if proposals[key]["expires"] < now:
                 del proposals[key]
-        if len(proposals) >= MAX_PROPOSALS:
-            raise HTTPException(429, "Too many pending operations. Try again later.")
+        # Per-account cap: a member filling the store must not be able to lock
+        # everyone else out of previews (BUG-7 / OWASP A06: one shared cap was
+        # DoS-able by design — 199 previews in 7 seconds, then the owner got 429).
+        pending = sum(1 for record in proposals.values() if record.get("user_id") == user_id)
+        if pending >= MAX_PROPOSALS:
+            raise HTTPException(429,
+                f"You already have {MAX_PROPOSALS} pending previews. Confirm or discard some, then retry.")
         if fingerprint(snapshot()) != fingerprint(baseline):
             raise HTTPException(409, "The board or team changed while drafting. Request a fresh preview.")
         invalidate_pending(payload.conversation_id, user_id)
@@ -255,6 +261,7 @@ def chat(payload: ChatRequest, user=Depends(require_user)):
         *[m.model_dump() for m in payload.messages],
         {"role": "system", "content": instruction},
     ]
+    reserve_model_call(user_id, "chat")
     try:
         answer = ask_model(messages, json_mode=payload.mode != "discuss")
     except ModelUnavailableError as error:
@@ -607,6 +614,7 @@ def agent(payload: AgentRequest, user=Depends(require_user)):
                  + (payload.project_id or "all") + "."}] + history
 
     staged: list[dict] = []
+    reserve_model_call(user_id, "agent")
     tool_budget = 16
     final = ""
     model_used = "application"

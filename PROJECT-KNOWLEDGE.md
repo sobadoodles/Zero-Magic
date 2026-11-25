@@ -257,7 +257,7 @@ Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
   targets exactly and every `person_id` must exist → else 502.
 - **Proposals are server-side, immutable, account-bound**:
   `{id, owner=conversation, user_id, kind, data, status pending|confirmed|expired|cancelled|superseded,
-  expires (+30min), baseline=fingerprint(snapshot), result(receipt)}`; ≤200 pending per DB.
+  expires (+30min), baseline=fingerprint(snapshot), result(receipt)}`; ≤200 pending per account (per-user cap, BUG-7).
 - **Confirm**: requires proposal ID + conversation ID + `approve:true` (Literal True —
   missing/false is 422). Rules: foreign account/conversation → 404; expired → 410;
   non-pending → 409; **baseline drift → 409** (board/team changed since drafting);
@@ -644,6 +644,10 @@ Closes the one genuine AuthN/AuthZ gap the Week-6 plan named: *"Real API tokens
 - Explicit non-goals (their own words): no rate limiter middleware, no CSRF token (SameSite
   + origin checks instead), no per-card privacy, no audit log, DB unencrypted,
   "not production-hardened; localhost only."
+- Update (25 Nov): two quoted non-goals changed — every paid-model route now reserves
+  a durable per-account budget (`model_calls`, 20/min shared across chat, agent and
+  the three ask routes), and the ≤200 proposal cap is per account, not shared. CSRF
+  is still SameSite + origin checks, no token.
 
 ---
 
@@ -738,7 +742,8 @@ no secrets committed, documented limitations.
 |---|---|
 | Comments | 10,000 chars; thread poll 8s |
 | Chat history | 40 msgs, 45k chars; context ≤30k; brief+chat ≤48k |
-| Proposals | TTL 30 min, ≤200 stored, ≤12 cards/assignments per batch |
+| Model calls | 20/min per account, one rolling budget shared across chat, agent and the three grounded-ask routes (`app/model_limit.py`); PRD breakdown keeps its own stricter 3/min + 1 in-flight |
+| Proposals | TTL 30 min, ≤200 pending per account (per-user cap, was shared — BUG-7), ≤12 cards/assignments per batch |
 | PRD | 80–18,000 chars, ≤100 briefs, breakdown ≤3/min + 1 in-flight (120s crash expiry), ≤30 msgs/18k, provider 20s, ≤2 models × ≤2 attempts |
 | Documents | 2 MB file / 2.8 MB body, PDF ≤50 pages + 8 MB/page stream, DOCX ≤2000 entries/20 MB expansion/4 MB XML, 12s timeout, 2 workers, 3/min/account, ≤150-char filename |
 | Knowledge library | ≤60 documents, ≤3000 passages, ≤2500 chars/passage, ≤20 docs & 800 chunks per save, search limit ≤10, single-flight embedding, RAG block top-5 passages inside the 48k combined chat cap |

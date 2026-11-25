@@ -34,7 +34,7 @@ PASSWORD = "test-passphrase-12345"
 def reset():
     with storage.lock, storage.connection() as db:
         for table in ("api_tokens", "sessions", "invitations", "users",
-                      "login_attempts", "proposals", "comments", "cards",
+                      "login_attempts", "model_calls", "proposals", "comments", "cards",
                       "people", "counters"):
             db.execute(f"DELETE FROM {table}")
     for data in (storage.cards, storage.people, storage.comments, storage.proposals):
