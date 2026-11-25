@@ -63,7 +63,9 @@ python -m pytest tests/test_cards.py -q      # single file (same for -k selector
   `documents`, `knowledge`, `boards`, `projects`), serves `frontend/` at `/static` and
   `index.html` at `/`. Card stage machine is the pure module `app/domain/card_state.py`.
 - Frontend is one `app.js` (~1000 lines) + `index.html` + `styles.css`; Marked/DOMPurify
-  are vendored in `frontend/vendor` (no npm, no CDN, no build step).
+  are vendored in `frontend/vendor` (no npm, no CDN, no build step). UI work is
+  governed by **`design.md`** — the token contract; values not in it must be added
+  there (and to `:root`) in the same PR before use.
 - API contract changes must update backend and frontend **together** — a cached old
   frontend against new backend returns 422s (docs blame Ctrl+F5 for this).
 - Security middleware rejects cross-origin/cross-site `/api/` mutations and requires
