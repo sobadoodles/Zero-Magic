@@ -131,6 +131,39 @@ def test_bearer_allows_cross_origin_mutation():
     assert r.status_code == 201, r.text
 
 
+def test_bearer_header_alone_does_not_disable_csrf_checks():
+    """Recheck report A01 (low): the middleware skipped origin checks whenever
+    an `Authorization: Bearer` header merely *existed*, and require_user then
+    authenticated the request by its session cookie - so a cross-site request
+    carrying cookie + junk Bearer switched one defence layer off. The skip is
+    for the *credential path*, not the header: while a session cookie rides
+    along, the ambient credential is in play and the origin guards apply."""
+    client = owner()
+    junk = {"Origin": "https://evil.example",
+            "Authorization": "Bearer not-a-real-token-value-xx"}
+    r = client.post("/api/v1/cards", json={"title": "Forged", "goal": "No"}, headers=junk)
+    assert r.status_code == 403, r.text
+    cross_site = {"Sec-Fetch-Site": "cross-site",
+                  "Authorization": "Bearer not-a-real-token-value-xx"}
+    r = client.post("/api/v1/cards", json={"title": "Forged", "goal": "No"}, headers=cross_site)
+    assert r.status_code == 403, r.text
+
+    # A *valid* token does not buy an exemption either: the cookie is still
+    # what authenticates (require_user resolves it first), so the guard stays.
+    t = mint(client)
+    r = client.post("/api/v1/cards", json={"title": "Forged", "goal": "No"},
+                    headers={"Origin": "https://evil.example",
+                             "Authorization": f"Bearer {t['token']}"})
+    assert r.status_code == 403, r.text
+
+    # Same-origin callers that happen to send a junk Bearer are untouched:
+    # the request is authenticated by the cookie, as it was before.
+    r = client.post("/api/v1/cards", json={"title": "Cookie wins", "goal": "Yes"},
+                    headers={"Origin": "http://testserver",
+                             "Authorization": "Bearer not-a-real-token-value-xx"})
+    assert r.status_code == 201, r.text
+
+
 # ------------------------------------------------------------------- Negative
 
 

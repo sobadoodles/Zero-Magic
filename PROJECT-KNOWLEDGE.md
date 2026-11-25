@@ -235,8 +235,8 @@ Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
   `users` row. `last_used_at` bumps only on successful auth. **Cookie-only
   mint and revoke** via `require_cookie_admin` (a leaked Bearer cannot
   re-mint, so revocation is meaningful). CSRF middleware skips Origin/Sec-
-  Fetch checks when Bearer is present (credential is explicit); the
-  content-type check stays for every mutation.
+  Fetch checks only for Bearer-only requests (no cookie; explicit
+  credential); the content-type check stays for every mutation.
 - `reset_password.py` (server stopped) rehashes and **revokes all sessions
   *and* every outstanding API token** for that account.
 
@@ -599,10 +599,10 @@ Closes the one genuine AuthN/AuthZ gap the Week-6 plan named: *"Real API tokens
   replacement**, so revocation actually revokes.
 - `scripts/reset_password.py` now flags every outstanding token as revoked
   alongside deleting sessions.
-- CSRF middleware in `app/main.py` skips the Origin / Sec-Fetch checks when
-  Bearer is present (the credential is explicit; a cross-site attacker
-  cannot attach a stolen secret without already having it). Content-type
-  enforcement is unchanged for Bearer mutations.
+- CSRF middleware in `app/main.py` skips the Origin / Sec-Fetch checks
+  only for Bearer-only requests — no session cookie (the credential is
+  explicit; a cross-site attacker cannot attach a stolen secret without
+  having it). Content-type enforcement is unchanged for Bearer mutations.
 - 20 active tokens per owner, mint rejects 409 beyond that. Plaintext token
   is shown exactly once at mint and never hits the DB.
 - Frontend Account dialog intentionally unchanged — the mint path is used via
