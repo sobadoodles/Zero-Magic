@@ -152,6 +152,14 @@ dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);bor
 .swatch-pink::after{background:#fce6ef}.swatch-purple::after{background:#f1e8ff}
 .swatch-none::after{background:var(--panel);box-shadow:inset 0 0 0 1.5px var(--muted)}
 .color-swatch[aria-pressed="true"]::after{outline:3px solid var(--accent);outline-offset:2px}
+.workload{margin:var(--space-4) 0;display:grid;gap:var(--space-2)}
+.workload h3{font-size:15px;margin:0 0 var(--space-2)}
+.workload-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-3) 0;border-top:1px solid var(--line)}
+.workload-row:first-child{border-top:0}
+.workload-who{font-weight:600;font-size:14px;display:flex;align-items:center;gap:var(--space-2)}
+.workload-who .avatar{width:22px;height:22px;font-size:10px}
+.workload-pills{display:flex;gap:var(--space-2);flex-wrap:wrap;justify-content:flex-end}
+.workload-pill{background:var(--accent-soft);color:var(--accent);border-radius:var(--r-pill);padding:3px 10px;font-size:11px;font-weight:600}
 /* Views: Board / Me / Team dashboards (nav lives in the sidebar). */
 .dash{display:grid;gap:var(--space-5);max-width:1080px;margin:0 auto;padding:var(--space-6) 0}
 .kpi-strip{display:flex;gap:var(--space-3);flex-wrap:wrap;margin-top:var(--space-2)}

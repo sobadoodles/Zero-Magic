@@ -181,7 +181,12 @@ without adding them here.
   a `::before` tab notch and a `::after` ✕ turn it into a small window,
   the "opening" metaphor the environments launcher will inherit. Pure
   decoration (aria-hidden by being pseudo-elements); no new tokens.
-- **Team roster** (`.team-grid`) — responsive grid of `.person-tile`
+- **Workload strip** (`.workload` / `.workload-row`) — per-person KPI
+  rows used by the Team view: avatar + name left, stage-count pills
+  right (accent-soft on accent, 11px). `.kpi-strip` above it carries
+  the four headline numbers (Total / In Validation / Completed /
+  Comments this week); the validation KPI wears `.kpi-attention` when
+  non-zero. Both are read-only views over `GET /api/v1/stats`.
   buttons (avatar-lg + name + login state + per-stage load summary),
   min column 220px; tile click opens that person's profile view.
 

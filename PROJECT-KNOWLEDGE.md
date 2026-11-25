@@ -216,6 +216,9 @@ Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
   **admin-only**; a member can edit **their own** profile (or admin edits anyone).
 - `has_login` flag derived from the `users` table. Invite flow surfaces a private
   `#invite=<token>` URL; owner can regenerate (old token revoked); 48h expiry, one use.
+- `GET /api/v1/stats` — read-only workspace KPIs (total cards, per-stage counts,
+  validation queue, completed count, per-person load + by-stage breakdown,
+  7-day comment count) used by the Team view. Backed by `app/stats.py`.
 
 ### 4.4 Authentication & accounts
 

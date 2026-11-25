@@ -93,7 +93,11 @@ for (const dialog of document.querySelectorAll("dialog")) {
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeDialog(dialog);
   });
 }
-function initials(name) { return name.split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase(); }
+function kpiNode(n, label, attention) {
+  const kpi = node("div","kpi" + (attention ? " kpi-attention" : ""));
+  kpi.append(node("b","",String(n)), node("span","",label));
+  return kpi;
+}
 // Generated-avatar policy (design.md): initials + at most one palette tint.
 const PALETTE = ["indigo","blue","teal","green","amber","orange","pink","purple"];
 function personById(id) { return state.people.find(p => p.id === id) || null; }
@@ -1338,6 +1342,32 @@ async function renderTeam() {
   const withLogin = state.people.filter(p => p.has_login).length;
   grid.append(node("p","team-sub","" + state.people.length + " people · " +
     withLogin + " with logins · click anyone for their dashboard"));
+  let stats = null;
+  try { stats = await api("/api/v1/stats"); } catch (e) { notify("#message", e.message, true); }
+  if (stats) {
+    const strip = node("div","kpi-strip");
+    strip.append(kpiNode(stats.total_cards, "Total cards"),
+      kpiNode(stats.validation_queue, "In Validation", stats.validation_queue > 0),
+      kpiNode(stats.completed, "Completed"),
+      kpiNode(stats.recent_comments_7d, "Comments this week"));
+    grid.append(strip);
+    if (stats.per_person.length) {
+      const table = node("div","workload");
+      table.append(node("h3","","Workload"));
+      for (const p of stats.per_person) {
+        const row = node("div","workload-row");
+        row.append(node("span","workload-who", p.name));
+        const pills = node("div","workload-pills");
+        for (const stage of STAGES) {
+          if (p.by_stage[stage]) pills.append(node("span","workload-pill", `${p.by_stage[stage]} ${stage}`));
+        }
+        if (!pills.children.length) pills.append(node("span","muted small","No open cards"));
+        row.append(pills);
+        table.append(row);
+      }
+      grid.append(table);
+    }
+  }
   for (const p of state.people) {
     const tile = button("", "person-tile");
     const load = stageCounts(state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(p.id)));
