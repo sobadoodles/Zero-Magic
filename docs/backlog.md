@@ -25,12 +25,16 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 ## 🔨 In progress
 
 - [x] Me/Team frontend views — committed `9d94bd3`
-- [ ] Visual language from `ui ux/` references (decided 25 Nov: hybrid palette —
-      indigo accent kept, warm paper neutrals + yellow attention token; left
-      sidebar navigation). Slices: A tokens → B sidebar → C Me-dashboard →
-      D team/board polish → E auth screen. A–B in progress.
+- [x] Visual language from `ui ux/` references — ALL FIVE SLICES DONE 25 Nov:
+      A tokens `596b711` · B sidebar `482330b` · C Me-dashboard `f3d621e` ·
+      D-E roster/auth polish `c25976a`. Verified live: 15-point serve smoke +
+      323 backend tests. (Mentor call: hybrid palette, sidebar nav.)
 
 ## ⬜ Next (agreed queue, in order)
+
+- [ ] **Visual follow-ups** (found during the smoke, small): dead `.app-bar`/
+      `.header-actions` CSS cleanup; RTL pass should extend to the new nav rows;
+      chart colours from the pastel folder set when KPI stats land.
 
 - [ ] **KPI stats for the team-lead dashboard** — throughput per stage, cycle time
       (Spec→Done), WIP age, load per person, validation-queue time. Needs backend
