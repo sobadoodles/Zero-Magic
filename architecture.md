@@ -278,9 +278,9 @@ requires documented limitations.
   re-attach (`knowledge.py:367–368`), person edit (`team.py:57–58`). Proposal
   confirmation is **account-bound**: a foreign `user_id`/conversation
   reaches 404, not 403 (`app/assistant.py::confirm`). CSRF middleware blocks
-  cross-origin and cross-site mutations (`app/main.py:31,33`) — skipped only
-  when `Authorization: Bearer` is present, because the credential is
-  explicit and cannot be forged by a cross-site attacker; see A05.
+  cross-origin and cross-site mutations (`app/main.py::security_headers`) — skipped only
+  for Bearer-only requests: a `Bearer` header with no session cookie;
+  explicit credentials cannot be forged cross-site; ambient cookies can; see A05.
   `/auth/tokens` mint and revoke additionally require the *cookie* path
   (`require_cookie_admin`), so a leaked Bearer token cannot mint a
   replacement.
@@ -294,7 +294,8 @@ requires documented limitations.
   and the escalation guards in `tests/test_api_tokens.py::
   test_bearer_cannot_mint_another_token`, `::
   test_bearer_cannot_revoke_itself_or_others`, `::
-  test_member_cannot_mint_or_list_tokens`.
+  test_member_cannot_mint_or_list_tokens`, `::
+  test_bearer_header_alone_does_not_disable_csrf_checks`.
 - See `docs/auth-model.md` for the full role × endpoint-family matrix and
   `docs/specs/api-tokens.md` for the token contract.
 

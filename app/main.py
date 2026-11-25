@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.auth import router as auth_router
+from app.auth import COOKIE, router as auth_router
 from app.team import router as team_router
 from app.cards import router as cards_router
 from app.assistant import router as assistant_router
@@ -31,9 +31,14 @@ async def security_headers(request: Request, call_next):
         # `Authorization: Bearer` header is explicit: no cross-site attacker
         # can produce it from a browser without the secret already being
         # stolen, and CORS without an Allow-Credentials preflight blocks it.
-        # So Bearer mutations skip the origin checks but still require JSON.
-        bearer_present = request.headers.get("authorization", "").startswith("Bearer ")
-        if not bearer_present:
+        # So a Bearer-only mutation skips the origin checks but still requires
+        # JSON. "Bearer-only" means *no session cookie rides along*: the skip
+        # is for the credential path, not the header. Presence of the header
+        # is not proof the token validates, and require_user resolves the
+        # cookie first — so cookie + any Bearer must stay under the guards.
+        has_bearer = request.headers.get("authorization", "").startswith("Bearer ")
+        has_cookie = bool(request.cookies.get(COOKIE, ""))
+        if not (has_bearer and not has_cookie):
             origin = request.headers.get("origin")
             if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
                 return JSONResponse({"detail":"Cross-origin changes are not allowed."}, status_code=403)
