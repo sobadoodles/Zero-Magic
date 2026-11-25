@@ -77,6 +77,17 @@ with connection() as db:
     CREATE INDEX IF NOT EXISTS api_tokens_owner ON api_tokens(owner_id, revoked_at, expires_at);
     CREATE TABLE IF NOT EXISTS login_attempts (scope TEXT NOT NULL, attempted_at REAL NOT NULL);
     CREATE INDEX IF NOT EXISTS attempts_scope ON login_attempts(scope, attempted_at);
+    CREATE TABLE IF NOT EXISTS team_boards (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+      owner_user_id INTEGER NOT NULL REFERENCES users(id),
+      join_code_hash TEXT NOT NULL UNIQUE, join_code_rotated_at REAL NOT NULL, created_at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS board_members (
+      board_id INTEGER NOT NULL REFERENCES team_boards(id), user_id INTEGER NOT NULL REFERENCES users(id),
+      role TEXT NOT NULL, status TEXT NOT NULL, requested_at REAL NOT NULL, decided_at REAL,
+      PRIMARY KEY(board_id, user_id));
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, actor_user_id INTEGER,
+      action TEXT NOT NULL, board_id INTEGER, subject TEXT);
     ''')
 
 
