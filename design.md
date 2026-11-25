@@ -164,13 +164,19 @@ without adding them here.
   floor governs page content. **Top-of-sidebar slot above WORKSPACE is
   reserved for the environments switcher (v2).** Collapses to a horizontal
   row ≤760px.
-- **Dashboard** (`.dash`) — single column, max 820px, stacked
-  `.dash-block` panels (h3 + `.dash-row` list separated by top hairlines;
-  hover = accent-soft; timestamps in 12px mono-free `--muted`). Rows are
-  buttons that deep-link: card rows open the card dialog, preview rows
-  open Plan with AI. The Me view doubles as any person's profile
-  (`setView("me", personId)`); account-bound blocks (pending approvals)
-  render only for self — the API cannot serve another account's list.
+- **Dashboard** (`.dash`) — LeaseFlow-derived composition. Full-width top
+  band (`.dash-top`): profile head, responsibility, skill chips, then the
+  **KPI strip** (`.kpi-strip` / `.kpi`: 24px tabular number + 12px label;
+  chips whose count means *a person must act* take `.kpi-attention` — the
+  only sanctioned attention fill). Below, two columns ≥1080px (3fr/2fr):
+  main = "Awaiting your approval" first, then "My cards" by stage; rail =
+  "Awaiting human validation" and "Recent comments". Section headers may
+  carry an `.attention-pill` count badge (pill, yellow, ink text — never
+  the accent colour). Rows are buttons deep-linking: card rows open the
+  card dialog, preview rows open Plan with AI. The Me view doubles as any
+  person's profile (`setView("me", personId)`); account-bound blocks
+  (pending approvals) render only for self — the API cannot serve another
+  account's list.
 - **Team roster** (`.team-grid`) — responsive grid of `.person-tile`
   buttons (avatar-lg + name + login state + per-stage load summary),
   min column 220px; tile click opens that person's profile view.

@@ -1209,11 +1209,23 @@ function setView(name, profileId) {
 }
 for (const tab of document.querySelectorAll(".nav-view"))
   tab.addEventListener("click", () => setView(tab.dataset.view, null));
-function dashBlock(title) {
+function dashBlock(title, badge) {
   const section = node("section","dash-block");
-  section.append(node("h3","",title));
+  const head = node("div","dash-block-head");
+  head.append(node("h3","",title));
+  if (badge) head.append(node("span","attention-pill",badge));
+  section.append(head);
   const rows = node("div","dash-rows"); section.append(rows);
   const box = $("#me-content"); box.append(section); return rows;
+}
+function dashKpis(items) {
+  const strip = node("div","kpi-strip");
+  for (const item of items) {
+    const kpi = node("div","kpi" + (item.attention ? " kpi-attention" : ""));
+    kpi.append(node("b","",String(item.n)), node("span","",item.label));
+    strip.append(kpi);
+  }
+  $("#me-content").append(strip);
 }
 function dashRow(text, onOpen, meta) {
   const row = button("", "dash-row");
@@ -1227,6 +1239,24 @@ function stageCounts(cards) {
   for (const c of cards) counts[c.stage] = (counts[c.stage] || 0) + 1;
   return STAGES.filter(s => counts[s]).map(s => `${counts[s]} ${s}`).join(" · ");
 }
+function dashBlock(title, badge, parent) {
+  const section = node("section","dash-block");
+  const head = node("div","dash-block-head");
+  head.append(node("h3","",title));
+  if (badge) head.append(node("span","attention-pill",badge));
+  section.append(head);
+  const rows = node("div","dash-rows"); section.append(rows);
+  parent.append(section); return rows;
+}
+function dashKpis(items) {
+  const strip = node("div","kpi-strip");
+  for (const item of items) {
+    const kpi = node("div","kpi" + (item.attention ? " kpi-attention" : ""));
+    kpi.append(node("b","",String(item.n)), node("span","",item.label));
+    strip.append(kpi);
+  }
+  return strip;
+}
 async function renderMe() {
   const box = $("#me-content");
   box.replaceChildren(node("p","muted","Loading your dashboard…"));
@@ -1236,46 +1266,68 @@ async function renderMe() {
   box.replaceChildren();
   if (!person) { box.append(node("p","muted","This account has no team profile yet.")); return; }
   const isSelf = state.user && person.id === state.user.person_id;
+  // Parallel fetch of the two feeds; the previews endpoint is account-bound
+  // and therefore asked only in self mode (others get an empty list locally).
+  const fetched = await Promise.allSettled([
+    isSelf ? api("/api/v1/assistant/proposals") : Promise.resolve({proposals: []}),
+    api(`/api/v1/people/${person.id}/comments?limit=12`),
+  ]);
+  const pending = fetched[0].status === "fulfilled" ? fetched[0].value.proposals : [];
+  const feed = fetched[1].status === "fulfilled" ? fetched[1].value : {comments: []};
+  if (fetched[0].status === "rejected") notify("#message", fetched[0].reason.message, true);
+  if (fetched[1].status === "rejected") notify("#message", fetched[1].reason.message, true);
+  const mine = state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(person.id));
+  const queue = state.cards.filter(c => c.stage === "Validation");
+  const top = node("div","dash-top");
   const head = node("div","profile-head");
   const idline = node("div","profile-id");
   idline.append(node("h2","",person.name), node("p","muted small", isSelf
     ? `@${state.user.username}${state.user.is_admin ? " · Workspace owner" : " · Teammate"}`
     : person.has_login ? "Team member" : "Team profile — no login yet"));
   head.append(node("span", avatarClass(person) + " avatar-lg", initials(person.name)), idline);
-  box.append(head);
-  if (person.responsibility) box.append(node("p","muted small",person.responsibility));
+  top.append(head);
+  if (person.responsibility) top.append(node("p","muted small",person.responsibility));
   if (person.skills.length) {
     const chips = node("div","skill-chips");
     for (const s of person.skills) chips.append(node("span","skill-chip",s));
-    box.append(chips);
+    top.append(chips);
   }
-  const mine = state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(person.id));
-  const boardRows = dashBlock(isSelf ? "My cards" : "Their cards");
+  top.append(dashKpis(isSelf ? [
+    {n: pending.length, label: "Awaiting your approval", attention: pending.length > 0},
+    {n: queue.length, label: "Awaiting validation", attention: queue.length > 0},
+    {n: mine.length, label: "My open cards"},
+    {n: feed.comments.length, label: "Recent comments"},
+  ] : [
+    {n: mine.length, label: "Assigned cards"},
+    {n: queue.length, label: "In Validation"},
+    {n: feed.comments.length, label: "Recent comments"},
+  ]));
+  box.append(top);
+  const main = node("div","dash-col");
+  const rail = node("div","dash-col");
+  box.append(main, rail);
+  if (isSelf) {
+    const waitRows = dashBlock("Awaiting your approval", pending.length ? `${pending.length} waiting` : null, main);
+    if (!pending.length) waitRows.append(node("p","muted small","Nothing pending. Previews you request from Plan with AI appear here until they expire."));
+    else for (const p of pending) waitRows.append(dashRow(
+      `${KIND_LABELS[p.kind] || p.kind} · expires ${new Date(p.expires_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}`,
+      () => showDialog($("#assistant-dialog"), $("#assistant-open"))));
+  }
+  const boardRows = dashBlock(isSelf ? "My cards" : "Their cards", null, main);
   if (!mine.length) boardRows.append(node("p","muted small","Nothing assigned right now."));
   else for (const stage of STAGES) {
     for (const c of mine.filter(card => card.stage === stage))
       boardRows.append(dashRow(`${stage} · ${c.title}`, () => openCard(c.id)));
   }
   if (isSelf) {
-    let pending = [];
-    try { pending = (await api("/api/v1/assistant/proposals")).proposals; } catch (e) { notify("#message", e.message, true); }
-    const waitRows = dashBlock("Awaiting your approval");
-    if (!pending.length) waitRows.append(node("p","muted small","Nothing pending. Previews you request from Plan with AI appear here until they expire."));
-    else for (const p of pending) waitRows.append(dashRow(
-      `${KIND_LABELS[p.kind] || p.kind} · expires ${new Date(p.expires_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}`,
-      () => showDialog($("#assistant-dialog"), $("#assistant-open"))));
-    const queue = state.cards.filter(c => c.stage === "Validation");
-    const valRows = dashBlock("Awaiting human validation");
+    const valRows = dashBlock("Awaiting human validation", queue.length ? `${queue.length} queued` : null, rail);
     if (!queue.length) valRows.append(node("p","muted small","The Validation column is empty — nothing to review."));
-    else for (const c of queue) valRows.append(dashRow(`#${c.id} ${c.title}`, () => openCard(c.id), c.updated_at || null));
+    else for (const c of queue) valRows.append(dashRow(`#${c.id} ${c.title}`, () => openCard(c.id)));
   }
-  const feedRows = dashBlock("Recent comments");
-  try {
-    const feed = await api(`/api/v1/people/${person.id}/comments?limit=12`);
-    if (!feed.comments.length) feedRows.append(node("p","muted small","No comments yet."));
-    else for (const item of feed.comments)
-      feedRows.append(dashRow(`On “${item.card_title}”: ${item.text}`, () => openCard(item.card_id), item.created_at));
-  } catch (e) { notify("#message", e.message, true); }
+  const feedRows = dashBlock("Recent comments", null, rail);
+  if (!feed.comments.length) feedRows.append(node("p","muted small","No comments yet."));
+  else for (const item of feed.comments)
+    feedRows.append(dashRow(`On “${item.card_title}”: ${item.text}`, () => openCard(item.card_id), item.created_at));
 }
 async function renderTeam() {
   const grid = $("#team-content");
