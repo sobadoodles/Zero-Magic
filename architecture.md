@@ -393,11 +393,17 @@ requires documented limitations.
   base `requirements.txt` recording every direct dep at the exact version
   in the working `.venv` (`fastapi==0.156.7`, `starlette==1.9.0`,
   `uvicorn==0.54.0`, `pydantic==2.14.1`, `python-dotenv==1.2.4`,
-  `openai==3.3.0`, `instructor==1.17.0`, `httpx==0.28.1`, `pypdf==6.19.0`,
+  `openai==3.3.0`, `instructor==1.17.0`, `httpx==0.28.1`, `pypdf==6.21.4`,
   `defusedxml==0.7.1`, `fastembed==0.9.1`, `pytest==9.1.1`). The two
   per-feature patch files (`requirements-prd.txt`, `requirements-documents.txt`)
   remain as incremental-install shortcuts; their versions match the base pins.
-- **Status:** **Fixed** in this PR. PROJECT-KNOWLEDGE.md §11.7 is closed.
+   **Pinned is not the same as safe:** the previous `pypdf==6.19.0` pin
+   carried 18 known vulnerabilities (crafted-PDF CPU/memory loops,
+   CVE-2026-113786 … CVE-2026-119209), all fixed in 6.21.4, upgraded in this
+   PR. Until CI runs the check, `pip-audit -r requirements.txt` is the
+   pre-push habit; today it reports **no known vulnerabilities**.
+- **Status:** **Fixed** (upgraded + audited). PROJECT-KNOWLEDGE.md §11.7 is
+  closed.
 - **Known gap (recorded):** no *transitive* lockfile (`pip-compile`/
   `uv pip compile` output or `pip freeze`-style pinning of the ~70 packages
   fastembed + openai + instructor pull in). Deliberate for now — the base
