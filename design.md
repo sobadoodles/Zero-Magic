@@ -134,6 +134,22 @@ without adding them here.
   `.drop-target` = accent-soft ground with inset 2px accent ring, shown only
   while a legal drag hovers (moves legality lives in `MOVES`, app.js).
 
+- **View tabs** (`.view-tabs`) — segmented pill control in the app bar
+  switching Board / Me / Team (`aria-pressed` marks the active view).
+  Follows the `.theme-toggle` precedent: 32px control height inside the
+  56px app bar; the 44px floor still applies to everything in the page
+  body, including tabs' rows and tiles below.
+- **Dashboard** (`.dash`) — single column, max 820px, stacked
+  `.dash-block` panels (h3 + `.dash-row` list separated by top hairlines;
+  hover = accent-soft; timestamps in 12px mono-free `--muted`). Rows are
+  buttons that deep-link: card rows open the card dialog, preview rows
+  open Plan with AI. The Me view doubles as any person's profile
+  (`setView("me", personId)`); account-bound blocks (pending approvals)
+  render only for self — the API cannot serve another account's list.
+- **Team roster** (`.team-grid`) — responsive grid of `.person-tile`
+  buttons (avatar-lg + name + login state + per-stage load summary),
+  min column 220px; tile click opens that person's profile view.
+
 ## States & accessibility floor
 
 - Every interactive target ≥44px; `:focus-visible` 3px `--accent` outline,

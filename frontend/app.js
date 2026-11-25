@@ -735,6 +735,7 @@ async function enterWorkspace(user) {
   $("#account-open").replaceChildren(selfNow?avatarNode(selfNow,user.name):node("span","avatar",initials(user.name)),node("span","account-name",user.name));
   $("#person-form").hidden=!user.is_admin;
   $("#account-description").textContent=`${user.name} · @${user.username}${user.is_admin ? " · Workspace owner" : ""}`;
+  setView("board", null); // a previous session's view never survives logout
   await loadProjects();await Promise.all([loadBoard(),loadPeople()]);
 }
 function expireSession() {
@@ -1188,3 +1189,107 @@ $("#project-delete-form").addEventListener("submit",event=>{
   });
 });
 start().catch(error=>{configureAuth("login");notify("#auth-error",error.message,true);});
+
+// --- views: Board / Me / Team -------------------------------------------------
+// The Me view doubles as anyone's profile page (setView("me", personId)); the
+// self-only blocks (pending previews) hide themselves for other people because
+// GET /assistant/proposals is account-bound by construction.
+const KIND_LABELS = {cards:"Plan preview", assignments:"Assignment preview", actions:"Agent actions"};
+function setView(name, profileId) {
+  state.profilePerson = name === "me" ? (profileId ?? null) : null;
+  $("#view-board").hidden = name !== "board";
+  $("#view-me").hidden = name !== "me";
+  $("#view-team").hidden = name !== "team";
+  for (const tab of document.querySelectorAll(".view-tabs button"))
+    tab.setAttribute("aria-pressed", tab.dataset.view === name ? "true" : "false");
+  if (name === "me") renderMe().catch(e => notify("#message", e.message, true));
+  if (name === "team") renderTeam().catch(e => notify("#message", e.message, true));
+}
+for (const tab of document.querySelectorAll(".view-tabs button"))
+  tab.addEventListener("click", () => setView(tab.dataset.view, null));
+function dashBlock(title) {
+  const section = node("section","dash-block");
+  section.append(node("h3","",title));
+  const rows = node("div","dash-rows"); section.append(rows);
+  const box = $("#me-content"); box.append(section); return rows;
+}
+function dashRow(text, onOpen, meta) {
+  const row = button("", "dash-row");
+  row.append(node("span","",text));
+  if (meta) row.append(node("time","dash-time",new Date(meta).toLocaleString([], {dateStyle:"medium", timeStyle:"short"})));
+  row.addEventListener("click", onOpen);
+  return row;
+}
+function stageCounts(cards) {
+  const counts = {};
+  for (const c of cards) counts[c.stage] = (counts[c.stage] || 0) + 1;
+  return STAGES.filter(s => counts[s]).map(s => `${counts[s]} ${s}`).join(" · ");
+}
+async function renderMe() {
+  const box = $("#me-content");
+  box.replaceChildren(node("p","muted","Loading your dashboard…"));
+  await Promise.all([loadBoard(), loadPeople()]);
+  const pid = state.profilePerson ?? state.user?.person_id;
+  const person = personById(pid);
+  box.replaceChildren();
+  if (!person) { box.append(node("p","muted","This account has no team profile yet.")); return; }
+  const isSelf = state.user && person.id === state.user.person_id;
+  const head = node("div","profile-head");
+  const idline = node("div","profile-id");
+  idline.append(node("h2","",person.name), node("p","muted small", isSelf
+    ? `@${state.user.username}${state.user.is_admin ? " · Workspace owner" : " · Teammate"}`
+    : person.has_login ? "Team member" : "Team profile — no login yet"));
+  head.append(node("span", avatarClass(person) + " avatar-lg", initials(person.name)), idline);
+  box.append(head);
+  if (person.responsibility) box.append(node("p","muted small",person.responsibility));
+  if (person.skills.length) {
+    const chips = node("div","skill-chips");
+    for (const s of person.skills) chips.append(node("span","skill-chip",s));
+    box.append(chips);
+  }
+  const mine = state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(person.id));
+  const boardRows = dashBlock(isSelf ? "My cards" : "Their cards");
+  if (!mine.length) boardRows.append(node("p","muted small","Nothing assigned right now."));
+  else for (const stage of STAGES) {
+    for (const c of mine.filter(card => card.stage === stage))
+      boardRows.append(dashRow(`${stage} · ${c.title}`, () => openCard(c.id)));
+  }
+  if (isSelf) {
+    let pending = [];
+    try { pending = (await api("/api/v1/assistant/proposals")).proposals; } catch (e) { notify("#message", e.message, true); }
+    const waitRows = dashBlock("Awaiting your approval");
+    if (!pending.length) waitRows.append(node("p","muted small","Nothing pending. Previews you request from Plan with AI appear here until they expire."));
+    else for (const p of pending) waitRows.append(dashRow(
+      `${KIND_LABELS[p.kind] || p.kind} · expires ${new Date(p.expires_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}`,
+      () => showDialog($("#assistant-dialog"), $("#assistant-open"))));
+    const queue = state.cards.filter(c => c.stage === "Validation");
+    const valRows = dashBlock("Awaiting human validation");
+    if (!queue.length) valRows.append(node("p","muted small","The Validation column is empty — nothing to review."));
+    else for (const c of queue) valRows.append(dashRow(`#${c.id} ${c.title}`, () => openCard(c.id), c.updated_at || null));
+  }
+  const feedRows = dashBlock("Recent comments");
+  try {
+    const feed = await api(`/api/v1/people/${person.id}/comments?limit=12`);
+    if (!feed.comments.length) feedRows.append(node("p","muted small","No comments yet."));
+    else for (const item of feed.comments)
+      feedRows.append(dashRow(`On “${item.card_title}”: ${item.text}`, () => openCard(item.card_id), item.created_at));
+  } catch (e) { notify("#message", e.message, true); }
+}
+async function renderTeam() {
+  const grid = $("#team-content");
+  grid.replaceChildren(node("p","muted","Loading the team…"));
+  await Promise.all([loadBoard(), loadPeople()]);
+  grid.replaceChildren();
+  grid.append(node("h2","","The team."));
+  for (const p of state.people) {
+    const tile = button("", "person-tile");
+    const load = stageCounts(state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(p.id)));
+    const nameEl = node("strong","",p.name);
+    tile.append(node("span", avatarClass(p) + " avatar-lg", initials(p.name)), nameEl,
+      node("span","muted small", p.has_login ? "Has a login" : "Profile only — can be invited"),
+      node("span","muted small", load || "No open cards"));
+    tile.addEventListener("click", () => setView("me", p.id));
+    grid.append(tile);
+  }
+  if (!state.people.length) grid.append(node("p","muted","No people yet. Add teammates from the People dialog."));
+}

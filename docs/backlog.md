@@ -1,0 +1,83 @@
+# Zero Magic — living backlog
+
+**Rules:** Updated at every commit/milestone — never let it drift from reality.
+"Done" entries keep their commit hash. "Understand" entries are phrased as
+questions you must be able to answer cold at the end of the day (defense prep,
+rubric: Explainability 20 pts). If something moves, it moves here first.
+
+Last update: 25 Nov 2026, mid "Me/Team views".
+
+---
+
+## ✅ Done
+
+| Item | Where |
+|---|---|
+| A01 knowledge-doc overwrite gate | `f93fe3e` → merged `a8e9db6` |
+| pypdf 6.21.4 (18 CVEs) | `d89e590` → merged `a21fa6f` |
+| CSRF Bearer-only rule | `65199e5` → merged `fc15989` |
+| Model-call budget 20/min per account + per-user previews cap (BUG-7) | `0b6bf68` → merged `315e85d` |
+| design.md token contract | `87558b6` → merged `00be70c` |
+| Profiles: account dialog, generated avatars + colour picker, `seed_demo.py` | `01f0ece` → merged `10c965d` |
+| Six-branch integration + drift reconciliation | `398a46c` on `integrate/recheck-fixes` |
+| Dashboard feeds: GET /assistant/proposals, GET /people/{id}/comments | `ed985ba` |
+
+## 🔨 In progress
+
+- [ ] Me/Team frontend views (HTML done; JS renderers + CSS + design.md section pending)
+
+## ⬜ Next (agreed queue, in order)
+
+- [ ] **KPI stats for the team-lead dashboard** — throughput per stage, cycle time
+      (Spec→Done), WIP age, load per person, validation-queue time. Needs backend
+      aggregation (card stage-change history = audit-ish events; today we only know
+      current stage → decide: derive what we can + add a small `card_events` table).
+- [ ] **Frontend beauty pass** — polish on top of design.md tokens (spacing rhythm,
+      empty states, hover depth, the RTL pair below may ride along).
+- [ ] **Cards gated by owner** (BUG-1/8 — your decision, still no code) +
+      `docs/auth-model.md` flip from "by design" to gated.
+- [ ] Quick validation bugs: BUG-2 (card max_length), BUG-9/10 (invisible-char
+      passwords & briefs — `require_visible_text` exists), BUG-11 (per-skill cap),
+      BUG-12 (expired preview stuck `pending`).
+- [ ] Persian pair: BUG-4 (name normalisation, reuse `normalize_for_search`),
+      BUG-5 (RTL: `dir="auto"`, Vazirmatn).
+- [ ] Hygiene batch: generic import-failure reason (server-path leak), `/docs` off
+      outside dev, scrypt cost raise, lone-surrogate 422.
+- [ ] architecture.md OWASP checklist → 2025 list + A10 row + fix remaining claims.
+- [ ] Root guides → one `README.md`; spec-before-code habit going forward.
+- [ ] **Environments spec** `docs/specs/environments.md` (join link + owner-approved
+      membership + launcher; capstone-first, tenancy-next split agreed 25 Nov).
+- [ ] Mentor `qa-scripts` rerun against `integrate/recheck-fixes`.
+
+## 🧭 Beyond the report (curriculum rubric gaps)
+
+- Agent runner: card→PR headless, isolation, scoped tokens, caps (25 pts)
+- CI gate + reviewer agent (20 pts QA incl. evals)
+- Gitea PR flow / protected main, generated TypeScript client (20 pts arch)
+- Compose deployment over HTTPS (15 pts Git/security/deploy)
+- Live funnel demo + line-by-line defense prep (20 pts explainability)
+
+## 🧠 Understand by end of day (today's work)
+
+1. Why does a *junk* Bearer header used to disarm the CSRF guard, and why is the fix
+   "Bearer-only means **no cookie present**" rather than "validate the token twice"?
+   (credential path vs header existence; require_user resolves cookie first)
+2. Why is the model budget charged **before** the provider call, why is it shared
+   across the five paid routes, and why do 422/401 requests stay free?
+3. Why can one member no longer lock everyone out of previews? (per-user cap vs the
+   old shared MAX_PROPOSALS=200)
+4. What makes `GET /assistant/proposals` safe *by construction* — i.e., why is there
+   no person-id parameter to guess? (account-bound law: no id → nothing to enumerate)
+5. Why does the app refuse photo uploads for avatars and what attack surface does
+   the generated-avatar policy remove? (uploads = the app's first binary surface:
+   content sniffing, memory bombs, stored XSS via SVG — all avoided)
+6. Where do the six stage colors live and what is the design.md extension law?
+7. How does the merged `integrate/recheck-fixes` history read — why one merge commit
+   per branch and what drifted between branches that needed reconciliation?
+
+## Parking lot (ideas not committed)
+
+- Environments launcher UI mock (tenancy v2)
+- KPI export (CSV) — after the stats exist
+- Audit log — becomes *mandatory* only if card gating is rejected; currently gated by
+  the "cards by owner" decision above
