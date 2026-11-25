@@ -32,6 +32,13 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 
 ## ⬜ Next (agreed queue, in order)
 
+- [ ] **Per-team boards** — spec `docs/specs/boards.md` (25 Nov). Phases:
+      P0 spec + migration fixture · P1 board + join code + owner approval ·
+      P2 scope cards/comments/projects/people · P3 scope documents/briefs/
+      proposals/assistant/budgets · P4 team dashboard (name, per-person stats,
+      updates) · P5 palette from `ui ux/` (black primary, attention yellow).
+- [ ] Me section: inline actions on rows; project documents and briefs open
+      from the card (no new upload feature).
 - [ ] **Visual follow-ups** (found during the smoke, small): dead `.app-bar`/
       `.header-actions` CSS cleanup; RTL pass should extend to the new nav rows;
       chart colours from the pastel folder set when KPI stats land.
