@@ -273,9 +273,9 @@ requires documented limitations.
   *identity* — `require_user` resolves either to the same `users` row, so
   every `is_admin` check stays intact. Ownership-gated endpoints raise 403
   on the *record*: brief edit (`prds.py:88–89`), project edit
-  (`projects.py:39–40`), knowledge replace (`knowledge.py:144–150`, with `ingested_by`
-   kept on rebuild), knowledge delete (`knowledge.py:221–222`),
-  re-attach (`knowledge.py:367–368`), person edit (`team.py:57–58`). Proposal
+  (`projects.py:40–41`), knowledge replace (`knowledge.py:147–151`, with
+  `ingested_by` kept on rebuild), knowledge delete (`knowledge.py:222–223`),
+  re-attach (`knowledge.py:370–371`), person edit (`team.py:60–61`). Proposal
   confirmation is **account-bound**: a foreign `user_id`/conversation
   reaches 404, not 403 (`app/assistant.py::confirm`). CSRF middleware blocks
   cross-origin and cross-site mutations (`app/main.py::security_headers`) — skipped only
@@ -379,10 +379,11 @@ requires documented limitations.
   `/api/`. The server binds `127.0.0.1` in the docs and refuses to be
   exposed — the "no-robots-internet" rule (PROJECT-KNOWLEDGE.md §5) is the
   *feature*, not a limitation. Generic 401/403 bodies (`app/auth.py`) never
-  reveal whether a username exists. The CSRF middleware in `app/main.py:26`
-  skips the Origin / Sec-Fetch checks when `Authorization: Bearer` is
-  present, because the credential is explicit and cannot be attached by a
-  cross-site attacker without the secret already being stolen. Content-type
+  reveal whether a username exists. The CSRF middleware in
+  `app/main.py::security_headers` skips the Origin / Sec-Fetch checks only
+  for Bearer-only requests (header present, no session cookie — an ambient
+  cookie is resolved first by `require_user` and stays guarded; see A01).
+  Content-type
   enforcement still applies to every mutation regardless of auth path.
 - **Status:** **Fixed** for what's covered
   (`tests/test_persistent_workspace.py::test_trusted_host`,

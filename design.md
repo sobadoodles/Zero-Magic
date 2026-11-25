@@ -107,8 +107,19 @@ without adding them here.
   text is edited in place.
 - **Member chip / avatar** — `.member-chip` (bare, no chrome) wrapping
   `.avatar`: 26px circle, initials, `--accent-soft` ground + accent text;
-  `.avatar-none` is the dashed-ring empty state. **Generated avatars are the
+  `.avatar-none` is the dashed-ring empty state; `.avatar-{palette}` (the
+  eight palette names) tints the ground+ink with that pair when the
+  person's `avatar_color` is set. **Generated avatars are the
   policy: no image uploads, ever.**
+- **Profile dialog** (`#account-profile`) — `.profile-head` pairs an
+  `.avatar-lg` circle (`--avatar-lg`: 56px, initials at 20px) with name +
+  handle; `.skill-chip` pills (accent text on `--accent-soft`, 12px,
+  `--r-pill`); assigned-card counts render as `muted small` text, no new
+  style. `.avatar-picker` is a borderless fieldset of `.color-swatch`
+  buttons: 44px tap targets painting a 28px dot from the palette pairs
+  via `swatch-{palette}` (`swatch-none` = panel ground + muted ring);
+  the pressed swatch reuses the focus ring (3px accent outline, offset
+  2px). `avatar_color` is a person field ∈ the eight palette names or "".
 - **Project label** `.project-label` — pill from the palette table above.
 - **Feedback** `.feedback` — accent-soft block with 3px accent border;
   `.feedback.error` swaps to error ink/border. `role="alert"` on
