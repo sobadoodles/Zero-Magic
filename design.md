@@ -155,11 +155,15 @@ without adding them here.
   `.drop-target` = accent-soft ground with inset 2px accent ring, shown only
   while a legal drag hovers (moves legality lives in `MOVES`, app.js).
 
-- **View tabs** (`.view-tabs`) — segmented pill control in the app bar
-  switching Board / Me / Team (`aria-pressed` marks the active view).
-  Follows the `.theme-toggle` precedent: 32px control height inside the
-  56px app bar; the 44px floor still applies to everything in the page
-  body, including tabs' rows and tiles below.
+- **Side nav** (`.side-nav`) — the left rail both reference dashboards
+  use (intelly grouping + LeaseFlow structure): brand, WORKSPACE group
+  (Board / Me / Team as `.nav-view`s, active = accent fill, `aria-current
+  = "page"`), TOOLS group (`.nav-item`s opening the dialogs), spacer, then
+  a footer (account button + theme toggle). Compact 40px nav rows are the
+  app-chrome exception to the 44px floor (theme-toggle precedent); the
+  floor governs page content. **Top-of-sidebar slot above WORKSPACE is
+  reserved for the environments switcher (v2).** Collapses to a horizontal
+  row ≤760px.
 - **Dashboard** (`.dash`) — single column, max 820px, stacked
   `.dash-block` panels (h3 + `.dash-row` list separated by top hairlines;
   hover = accent-soft; timestamps in 12px mono-free `--muted`). Rows are

@@ -1200,12 +1200,14 @@ function setView(name, profileId) {
   $("#view-board").hidden = name !== "board";
   $("#view-me").hidden = name !== "me";
   $("#view-team").hidden = name !== "team";
-  for (const tab of document.querySelectorAll(".view-tabs button"))
-    tab.setAttribute("aria-pressed", tab.dataset.view === name ? "true" : "false");
+  for (const tab of document.querySelectorAll(".nav-view")) {
+    if (tab.dataset.view === name) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
+  }
   if (name === "me") renderMe().catch(e => notify("#message", e.message, true));
   if (name === "team") renderTeam().catch(e => notify("#message", e.message, true));
 }
-for (const tab of document.querySelectorAll(".view-tabs button"))
+for (const tab of document.querySelectorAll(".nav-view"))
   tab.addEventListener("click", () => setView(tab.dataset.view, null));
 function dashBlock(title) {
   const section = node("section","dash-block");
