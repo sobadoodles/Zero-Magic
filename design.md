@@ -106,9 +106,9 @@ without adding them here.
 
 - Spacing scale: `--space-1…8` = 4, 8, 12, 16, 20, 24, 32. Gaps and margins
   snap to these.
-- Radius: `--r-sm` 8 (buttons, inputs), `--r` 12 (cards use 10px only as a
-  legacy exception; prefer `--r`), `--r-lg` 16, `--r-pill` 999 (chips,
-  dots stay 50%).
+- Radius: `--r-sm` 8 (buttons, inputs), `--r` 12 (cards and panels — the old
+  10px card exception was folded into `--r` in the Nov-25 visual language
+  pass), `--r-lg` 16, `--r-pill` 999 (chips, dots stay 50%).
 - Shadow: `--shadow-sm` (card resting), `--shadow` (hover/dialog). Two only.
 
 ## Components
@@ -177,6 +177,10 @@ without adding them here.
   person's profile (`setView("me", personId)`); account-bound blocks
   (pending approvals) render only for self — the API cannot serve another
   account's list.
+- **Auth card** — the sign-in panel borrows the `77abb87c` window doodle:
+  a `::before` tab notch and a `::after` ✕ turn it into a small window,
+  the "opening" metaphor the environments launcher will inherit. Pure
+  decoration (aria-hidden by being pseudo-elements); no new tokens.
 - **Team roster** (`.team-grid`) — responsive grid of `.person-tile`
   buttons (avatar-lg + name + login state + per-stage load summary),
   min column 220px; tile click opens that person's profile view.

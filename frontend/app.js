@@ -1335,6 +1335,9 @@ async function renderTeam() {
   await Promise.all([loadBoard(), loadPeople()]);
   grid.replaceChildren();
   grid.append(node("h2","","The team."));
+  const withLogin = state.people.filter(p => p.has_login).length;
+  grid.append(node("p","team-sub","" + state.people.length + " people · " +
+    withLogin + " with logins · click anyone for their dashboard"));
   for (const p of state.people) {
     const tile = button("", "person-tile");
     const load = stageCounts(state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(p.id)));
