@@ -140,6 +140,14 @@ def save_library(payload: LibrarySave, user=Depends(require_user)):
             "These documents are already in the library: "
             + ", ".join(sorted(reused))
             + ". Send replace=true only if you mean to rebuild their passages.")
+    # Same rule as DELETE and re-attach: only the importer or the workspace owner
+    # may rebuild an existing document. Checked before anything is saved, so a
+    # mixed batch fails whole instead of replacing the documents it is allowed to.
+    for name in reused:
+        existing = doc_files[name]
+        if not user["is_admin"] and existing["ingested_by"] != user["id"]:
+            raise HTTPException(403,
+                "Only the document's importer or the workspace owner can replace " + name + ".")
 
     projected_total = len(doc_chunks) - sum(
         len([key for key in doc_chunks if doc_chunks[key]["source"] == name]) for name in reused
@@ -165,8 +173,10 @@ def save_library(payload: LibrarySave, user=Depends(require_user)):
             "error": None,
             "chunk_count": len(document.chunks),
             "characters": sum(len(chunk.text) for chunk in document.chunks),
-            "ingested_by": user["id"],
-            "ingested_at": now,
+            # Attribution stays with the original importer even when the owner
+            # rebuilds a member's document through replace=true.
+            "ingested_by": (doc_files[name]["ingested_by"] if name in doc_files else user["id"]),
+            "ingested_at": (doc_files[name]["ingested_at"] if name in doc_files else now),
             "processed_at": now,
         }
         doc_files[name] = record

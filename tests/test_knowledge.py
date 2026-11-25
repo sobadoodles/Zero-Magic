@@ -238,6 +238,47 @@ def member(client):
     return second
 
 
+def test_replace_respects_ownership_and_keeps_importer(client):
+    # Recheck report A01 (high): any member could silently overwrite the
+    # owner's knowledge document with replace=true, and the record then
+    # named the member as the importer, letting them delete it too.
+    assert save_chunks(client).status_code == 201
+    owner_id = client.get('/api/v1/auth/me').json()['id']
+    other = member(client)
+    member_id = other.get('/api/v1/auth/me').json()['id']
+
+    forged = other.post('/api/v1/knowledge', json={
+        'documents': [{'source_name': 'brief.pdf', 'format': 'pdf', 'page_count': 1,
+                       'chunks': [{'page': 1, 'heading': None, 'text': 'Forged policy text.'}]}],
+        'replace': True})
+    assert forged.status_code == 403
+    assert 'forged' not in storage.doc_chunks['brief.pdf::00001']['text'].lower()
+    assert storage.doc_files['brief.pdf']['ingested_by'] == owner_id
+
+    # The importer still replaces and rebuilds their own document.
+    assert save_chunks(other, source='notes.docx', fmt='docx',
+                       chunks=[{'page': 1, 'heading': None, 'text': 'First version.'}]).status_code == 201
+    rebuilt = save_chunks(other, source='notes.docx', fmt='docx',
+                          chunks=[{'page': 1, 'heading': None, 'text': 'Second version.'}], replace=True)
+    assert rebuilt.status_code == 201, rebuilt.text
+
+    # The owner may rebuild a member's document, but attribution stays with the member.
+    owner_rebuild = save_chunks(client, source='notes.docx', fmt='docx',
+                                chunks=[{'page': 1, 'heading': None, 'text': 'Owner rebuild.'}], replace=True)
+    assert owner_rebuild.status_code == 201, owner_rebuild.text
+    assert storage.doc_files['notes.docx']['ingested_by'] == member_id
+
+    # A mixed batch fails whole and before anything is saved.
+    mixed = other.post('/api/v1/knowledge', json={'documents': [
+        {'source_name': 'notes.docx', 'format': 'docx', 'page_count': 1,
+         'chunks': [{'page': 1, 'heading': None, 'text': 'Changed too.'}]},
+        {'source_name': 'brief.pdf', 'format': 'pdf', 'page_count': 1,
+         'chunks': [{'page': 1, 'heading': None, 'text': 'Forged again.'}]}],
+        'replace': True})
+    assert mixed.status_code == 403
+    assert storage.doc_chunks['notes.docx::00001']['text'] == 'Owner rebuild.'
+
+
 def test_delete_permissions_and_vector_cleanup(client):
     save_chunks(client)
     with storage.transaction() as db:

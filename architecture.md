@@ -273,8 +273,9 @@ requires documented limitations.
   *identity* — `require_user` resolves either to the same `users` row, so
   every `is_admin` check stays intact. Ownership-gated endpoints raise 403
   on the *record*: brief edit (`prds.py:88–89`), project edit
-  (`projects.py:39–40`), knowledge delete (`knowledge.py:211–212`),
-  re-attach (`knowledge.py:357–358`), person edit (`team.py:57–58`). Proposal
+  (`projects.py:39–40`), knowledge replace (`knowledge.py:144–150`, with `ingested_by`
+   kept on rebuild), knowledge delete (`knowledge.py:221–222`),
+  re-attach (`knowledge.py:367–368`), person edit (`team.py:57–58`). Proposal
   confirmation is **account-bound**: a foreign `user_id`/conversation
   reaches 404, not 403 (`app/assistant.py::confirm`). CSRF middleware blocks
   cross-origin and cross-site mutations (`app/main.py:31,33`) — skipped only
@@ -287,7 +288,8 @@ requires documented limitations.
   `tests/test_persistent_workspace.py::test_private_reads`,
   `::test_private_write`, `::test_invite_once_and_owner_permissions`,
   `::test_csrf_guards`; per-feature 403 suites in `tests/test_prds.py`,
-  `tests/test_projects.py`, `tests/test_knowledge.py`,
+  `tests/test_projects.py`, `tests/test_knowledge.py` (incl.
+   `::test_replace_respects_ownership_and_keeps_importer`),
   `tests/test_assistant_actions.py::test_other_conversation_cannot_confirm`;
   and the escalation guards in `tests/test_api_tokens.py::
   test_bearer_cannot_mint_another_token`, `::
