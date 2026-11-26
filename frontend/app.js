@@ -1320,8 +1320,23 @@ async function renderMe() {
   const boardRows = dashBlock(isSelf ? "My cards" : "Their cards", null, main);
   if (!mine.length) boardRows.append(node("p","muted small","Nothing assigned right now."));
   else for (const stage of STAGES) {
-    for (const c of mine.filter(card => card.stage === stage))
-      boardRows.append(dashRow(`${stage} · ${c.title}`, () => openCard(c.id)));
+    for (const c of mine.filter(card => card.stage === stage)) {
+      const wrap = node("div","dash-row-wrap");
+      wrap.append(dashRow(`${stage} · ${c.title}`, () => openCard(c.id)));
+      const next = (MOVES[stage] || [])[0];
+      if (next) {
+        const move = button("→ " + next, "move-next");
+        move.title = `Move card #${c.id} to ${next}`;
+        move.setAttribute("aria-label", `Move ${c.title} to ${next}`);
+        move.addEventListener("click", event => {
+          event.stopPropagation();
+          move.disabled = true;
+          moveCardStage(c.id, next).then(() => renderMe()).catch(e => { move.disabled = false; notify("#message", e.message, true); });
+        });
+        wrap.append(move);
+      }
+      boardRows.append(wrap);
+    }
   }
   if (isSelf) {
     const valRows = dashBlock("Awaiting human validation", queue.length ? `${queue.length} queued` : null, rail);
@@ -1332,6 +1347,25 @@ async function renderMe() {
   if (!feed.comments.length) feedRows.append(node("p","muted small","No comments yet."));
   else for (const item of feed.comments)
     feedRows.append(dashRow(`On “${item.card_title}”: ${item.text}`, () => openCard(item.card_id), item.created_at));
+  const filesRows = dashBlock("Project files", null, rail);
+  const myProjects = [...new Set(mine.map(c => c.project_id).filter(Boolean))];
+  let docs = [], briefs = [];
+  if (myProjects.length) {
+    const got = await Promise.allSettled([api("/api/v1/knowledge"), api("/api/v1/prds")]);
+    if (got[0].status === "fulfilled") docs = got[0].value.documents || [];
+    if (got[1].status === "fulfilled") briefs = Array.isArray(got[1].value) ? got[1].value : [];
+  }
+  const docList = docs.filter(d => myProjects.includes(d.project_id));
+  const briefList = briefs.filter(b => myProjects.includes(b.project_id));
+  if (!myProjects.length) filesRows.append(node("p","muted small","No projects attached to these cards yet."));
+  else if (!docList.length && !briefList.length) filesRows.append(node("p","muted small","No documents or briefs on these projects yet."));
+  for (const d of docList) filesRows.append(dashRow("Doc · " + d.source_name, () => $("#knowledge-open").click()));
+  for (const b of briefList) filesRows.append(dashRow("Brief · " + b.title, event => openBriefWith(b.id, event.currentTarget)));
+}
+async function openBriefWith(id, opener) {
+  await openBrief(opener || $("#me-content"));
+  const select = $("#brief-library");
+  if ([...select.options].some(o => o.value === String(id))) { select.value = String(id); select.dispatchEvent(new Event("change")); }
 }
 async function renderTeam() {
   const grid = $("#team-content");

@@ -173,7 +173,13 @@ without adding them here.
   "Awaiting human validation" and "Recent comments". Section headers may
   carry an `.attention-pill` count badge (pill, yellow, ink text — never
   the accent colour). Rows are buttons deep-linking: card rows open the
-  card dialog, preview rows open Plan with AI. The Me view doubles as any
+  card dialog, preview rows open Plan with AI. Card rows may carry a
+  trailing `.move-next` button (accent text, left hairline, 44px) applying
+  the single legal forward stage move through the same validated endpoint
+  drag uses — inline editing without leaving the dashboard. A
+  "Project files" block lists the documents and briefs of the person's
+  projects: a doc row opens the Documents dialog, a brief row deep-links
+  the Brief library to that record. The Me view doubles as any
   person's profile (`setView("me", personId)`); account-bound blocks
   (pending approvals) render only for self — the API cannot serve another
   account's list.
