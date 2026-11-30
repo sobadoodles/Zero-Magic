@@ -33,22 +33,23 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 ## ⬜ Next (agreed queue, in order)
 
 - [ ] **Per-team boards** — spec `docs/specs/boards.md` (25 Nov). Phases:
-      P0 spec + migration fixture · P1 board + join code + owner approval ·
-      P2 scope cards/comments/projects/people · P3 scope documents/briefs/
-      proposals/assistant/budgets · P4 team dashboard (name, per-person stats,
-      updates) · P5 palette from `ui ux/` (black primary, attention yellow).
-- [ ] Me section: inline actions on rows; project documents and briefs open
-      from the card (no new upload feature).
+      P0 spec + migration fixture · P1 board + join code + owner approval
+      (`1049544`, 10 tests) · P2 scope cards/comments/projects/people ·
+      P3 scope documents/briefs/proposals/assistant/budgets ·
+      P4 team dashboard (name, per-person stats, updates) ·
+      P5 palette from `ui ux/` (black primary, attention yellow).
 - [ ] **Visual follow-ups** (found during the smoke, small): dead `.app-bar`/
       `.header-actions` CSS cleanup; RTL pass should extend to the new nav rows;
       chart colours from the pastel folder set when KPI stats land.
+- [x] **KPI stats for the team-lead dashboard** — `8bbfdbd` (GET /api/v1/stats +
+      workload strip; chart colours deferred to the pastel-set follow-up).
+- [x] **Frontend beauty pass** — `74acf1a` (empty-state motif, reduced-motion).
+- [x] **Inline card editing from the Me view** — `f4e66bb` (move-next rows).
+- [x] **Project documents and briefs open from the Me view** — `f4e66bb`.
 
-- [ ] **KPI stats for the team-lead dashboard** — throughput per stage, cycle time
-      (Spec→Done), WIP age, load per person, validation-queue time. Needs backend
-      aggregation (card stage-change history = audit-ish events; today we only know
-      current stage → decide: derive what we can + add a small `card_events` table).
-- [ ] **Frontend beauty pass** — polish on top of design.md tokens (spacing rhythm,
-      empty states, hover depth, the RTL pair below may ride along).
+- [ ] **KPI deep metrics** — cycle time (Spec→Done), WIP age, validation-queue
+      dwell. Needs a small `card_events` table (stage-change history); today
+      only current stage is stored.
 - [ ] **Cards gated by owner** (BUG-1/8 — your decision, still no code) +
       `docs/auth-model.md` flip from "by design" to gated.
 - [ ] Quick validation bugs: BUG-2 (card max_length), BUG-9/10 (invisible-char
