@@ -95,6 +95,37 @@ def test_migration_persists_the_stamp_to_sqlite():
     assert json.loads(row[0])["board_id"] == board
 
 
+def test_lifespan_boots_clean_on_a_fresh_database():
+    # The context-manager TestClient runs the real startup path (lifespan)
+    # that plain TestClient construction silently skips — the gap that let
+    # the empty-DB crash reach a live server.
+    with storage.lock, storage.connection() as db:
+        for table in ("board_members", "team_boards", "audit_log", "users"):
+            db.execute(f"DELETE FROM {table}")
+    storage.people.clear()
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        status = client.get("/api/v1/auth/status").json()
+    assert status["setup_required"] is True
+
+
+def test_startup_migration_on_an_empty_database_does_not_crash():
+    # Fresh install: lifespan runs migrate_stamp_records before ANY user
+    # exists, so ensure_default_board correctly creates nothing. This used
+    # to raise TypeError (None["id"]) and block the very first boot.
+    with storage.lock, storage.connection() as db:
+        for table in ("board_members", "team_boards", "audit_log", "users"):
+            db.execute(f"DELETE FROM {table}")
+    storage.people.clear()
+    team_boards.migrate_stamp_records()  # must not raise
+    assert default_board_id() is None
+    # The first write after boot then creates the default board lazily.
+    client = owner()
+    card = client.post("/api/v1/cards", json={"title": "First", "goal": "G"}).json()
+    assert card["board_id"] is not None
+    assert default_board_id() == card["board_id"]
+
+
 def test_a_new_board_member_writes_to_their_only_board():
     owner_client = owner()
     # Owner's first write creates + names the default board deterministically.

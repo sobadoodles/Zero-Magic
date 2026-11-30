@@ -91,10 +91,16 @@ def migrate_stamp_records():
     (idempotent) + board_id stamped on every scoped record that lacks one."""
     with storage.transaction() as db:
         ensure_default_board(db)
-        board_id = db.execute("SELECT id FROM team_boards ORDER BY id LIMIT 1").fetchone()["id"]
+        first = db.execute("SELECT id FROM team_boards ORDER BY id LIMIT 1").fetchone()
+        if first is None:
+            # A brand-new database has no users yet, so there is no owner to
+            # create a default board for. Correctly a no-op: every later
+            # write stamps its board lazily via board_for_write. Must never
+            # raise, or the app cannot boot on an empty DB.
+            return
         for records in (storage.cards, storage.comments, storage.projects):
             for record in records.values():
-                record.setdefault("board_id", board_id)
+                record.setdefault("board_id", first["id"])
 
 
 def ensure_default_board(db):
