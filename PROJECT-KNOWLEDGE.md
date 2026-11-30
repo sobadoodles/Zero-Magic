@@ -721,8 +721,10 @@ no secrets committed, documented limitations.
   (append-only .gitignore), Week-4 CLIs `ingest_documents.py`, `search_documents.py`,
   `index_documents.py`, `search_semantic.py`, **`import_chunks.py`** (library bridge),
   **`answer_questions.py`** (grounded QA + comparison + failure collection),
-  **`seed_demo.py`** (demo people over HTTP — the one seeding script that is safe to run
-  *while* the server runs, unlike the direct-DB importers).
+  **`seed_demo.py`** (demo people AND sign-in-able teammate accounts, created
+  through the normal invite→accept flow so no auth rule is bypassed; over HTTP
+  — the one seeding script that is safe to run *while* the server runs, unlike
+  the direct-DB importers).
 - **`eval/`**: `questions.json` (tracked gold questions) + `results/` (gitignored run
   artifacts), + `day19/` (30-question Reference-PRD gold set, three committed result JSONs,
   and `eval_report.md`; the local `env.json`/logs stay gitignored).
