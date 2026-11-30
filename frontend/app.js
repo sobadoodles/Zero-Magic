@@ -138,8 +138,9 @@ for (const dialog of document.querySelectorAll("dialog")) {
   });
 }
 function initials(name) { return name.split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase(); }
-function kpiNode(n, label, attention) {
+function kpiNode(n, label, attention, icon) {
   const kpi = node("div","kpi" + (attention ? " kpi-attention" : ""));
+  if (icon) kpi.append(node("span","kpi-ico", icon));
   kpi.append(node("b","",String(n)), node("span","",label));
   return kpi;
 }
@@ -1165,7 +1166,10 @@ function renderProjects(){
   for(const project of state.projects){
     const row=node("div","project-row"),copy=node("div","project-row-copy"),actions=node("div","project-row-actions");
     copy.append(projectBadge(project.id),node("p","",`${project.card_count} cards · ${project.brief_count} briefs`));
-    const view=button("View");view.addEventListener("click",()=>{$("#project-filter").value=project.id;renderBoard();closeDialog($("#projects-dialog"));});actions.append(view);
+    const view=button("View");view.addEventListener("click",()=>{$("#project-filter").value=project.id;renderBoard();closeDialog($("#projects-dialog"));});
+    const log=button("Log");log.setAttribute("aria-label",`Show activity log for ${project.name}`);
+    log.addEventListener("click",()=>openProjectLog(project));
+    actions.append(view,log);
     if(state.user && (state.user.is_admin || project.owner_id===state.user.id)){
       const edit=button("Edit");edit.addEventListener("click",()=>{state.projectEdit=project.id;$("#project-name").value=project.name;$("#project-color").value=project.color;$("#project-form-heading").textContent="Edit project";$("#cancel-project-edit").hidden=false;$("#project-name").focus();});
       const remove=button("Delete","button-danger");remove.setAttribute("aria-label",`Delete project ${project.name}`);remove.addEventListener("click",()=>action(remove,"#projects-message",()=>reviewProjectDeletion(project.id,$("#projects-dialog"))));actions.append(edit,remove);
@@ -1182,6 +1186,28 @@ $("#project-form").addEventListener("submit",event=>{
   });
 });
 $("#project-filter").addEventListener("change",renderBoard);
+const LOG_LABELS = {created:"created", moved:"stage move", commented:"comment", assigned:"assignment", unassigned:"unassignment"};
+async function openProjectLog(project) {
+  const list = $("#project-log-list");
+  closeDialog($("#projects-dialog")); // one modal at a time — no stacked dialogs
+  list.replaceChildren(node("p","muted","Loading activity…"));
+  notify("#project-log-message");
+  $("#project-log-heading").textContent = `${project.name} — log`;
+  showDialog($("#project-log-dialog"), $("#projects-open"));
+  try {
+    const data = await api(`/api/v1/projects/${project.id}/activity?limit=100`);
+    list.replaceChildren();
+    if (!data.events.length) { list.append(node("p","muted","Nothing logged yet — the stream fills as cards move through this project.")); return; }
+    for (const e of data.events) {
+      const row = node("div","log-row");
+      row.append(node("span","role-pill", LOG_LABELS[e.kind] || e.kind),
+        node("span","log-who", e.actor_name || "the board"),
+        node("span","log-text", e.text),
+        node("time","log-time", new Date(e.created_at * 1000).toLocaleString([], {dateStyle:"medium", timeStyle:"short"})));
+      list.append(row);
+    }
+  } catch (e) { list.replaceChildren(); notify("#project-log-message", e.message, true); }
+}
 $("#chat-project").addEventListener("change",event=>chatAction(async()=>{
   if(state.proposal)await cancelProposal();
   state.chatProjectId=event.target.value || null;state.lastCreated=[];
@@ -1462,10 +1488,15 @@ async function renderTeam() {
   try { await Promise.all([loadBoard(), loadPeople(), loadTeams()]); }
   catch (e) { stateView(grid, "error", "Could not load the team: " + e.message, () => setView("team")); return; }
   grid.replaceChildren();
-  grid.append(node("h2","","The team."));
-  grid.append(teamsSection());
+  // Everything stacks in one column (.team-flow); only the people tiles form
+  // a grid (.roster-grid) — mixing both into one auto-fill grid is what made
+  // the wide blocks look smashed into 220px columns.
+  const flow = node("div","team-flow");
+  grid.append(flow);
+  flow.append(node("h2","","The team."));
+  flow.append(teamsSection());
   const withLogin = state.people.filter(p => p.has_login).length;
-  grid.append(node("p","team-sub","" + state.people.length + " people · " +
+  flow.append(node("p","team-sub","" + state.people.length + (state.people.length === 1 ? " person · " : " people · ") +
     withLogin + " with logins · click anyone for their dashboard"));
   let stats = null;
   try { stats = await api("/api/v1/stats"); } catch (e) { notify("#message", e.message, true); }
@@ -1475,7 +1506,7 @@ async function renderTeam() {
       kpiNode(stats.validation_queue, "In Validation", stats.validation_queue > 0),
       kpiNode(stats.completed, "Completed"),
       kpiNode(stats.recent_comments_7d, "Comments this week"));
-    grid.append(strip);
+    flow.append(strip);
     if (stats.per_person.length) {
       const table = node("div","workload");
       table.append(node("h3","","Workload"));
@@ -1490,9 +1521,10 @@ async function renderTeam() {
         row.append(pills);
         table.append(row);
       }
-      grid.append(table);
+      flow.append(table);
     }
   }
+  const roster = node("div","roster-grid");
   for (const p of state.people) {
     const tile = button("", "person-tile");
     const load = stageCounts(state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(p.id)));
@@ -1501,9 +1533,10 @@ async function renderTeam() {
       node("span","muted small", p.has_login ? "Has a login" : "Profile only — can be invited"),
       node("span","muted small", load || "No open cards"));
     tile.addEventListener("click", () => setView("me", p.id));
-    grid.append(tile);
+    roster.append(tile);
   }
-  if (!state.people.length) grid.append(node("p","muted","No people yet. Add teammates from the People dialog."));
+  if (!state.people.length) roster.append(node("p","muted","No people yet. Add teammates from the People dialog."));
+  flow.append(roster);
 }
 
 // --- Team boards: create, edit, info ----------------------------------------
@@ -1519,13 +1552,11 @@ function teamsSection() {
   const block = node("section","dash-block team-boards");
   const head = node("div","dash-block-head");
   head.append(node("h3","","Team boards"));
-  const controls = node("div","team-board-controls");
-  const join = button("Join with a code", "button-quiet");
-  join.addEventListener("click", openTeamJoin);
-  const add = button("+ New team board", "button-primary");
-  add.addEventListener("click", () => openTeamForm(null));
-  controls.append(join, add);
-  head.append(controls);
+  const add = button("+", "add-plus");
+  add.setAttribute("aria-label", "New team board or join one");
+  add.title = "Create a team board or join with a code";
+  add.addEventListener("click", openTeamChoose);
+  head.append(add);
   block.append(head);
   if (!state.teams.length) { block.append(node("p","muted small","You are not in any team board yet.")); return block; }
   for (const t of state.teams) {
@@ -1538,7 +1569,7 @@ function teamsSection() {
     if (t.status === "pending") meta.append(node("span","attention-pill","awaiting approval"));
     if (typeof t.member_count === "number") meta.append(node("span","team-count", `${t.member_count} member${t.member_count===1?"":"s"}`));
     if (t.pending_count) meta.append(node("span","attention-pill", `${t.pending_count} to approve`));
-    if (typeof t.card_count === "number") meta.append(node("span","team-count", `${t.card_count} cards`));
+    if (typeof t.card_count === "number") meta.append(node("span","team-count", `${t.card_count} card${t.card_count===1?"":"s"}`));
     main.append(meta);
     card.append(main);
     const actions = node("div","team-actions");
@@ -1553,15 +1584,23 @@ function teamsSection() {
   return block;
 }
 function teamDialogMode(mode) {
+  $("#team-choose").hidden = mode !== "choose";
   $("#team-form").hidden = mode !== "form";
   $("#team-join-form").hidden = mode !== "join";
   $("#team-members").hidden = mode !== "members";
+}
+function openTeamChoose() {
+  teamDialogMode("choose");
+  notify("#teams-message");
+  showDialog($("#teams-dialog"), null);
+  $("#choose-create").focus();
 }
 function openTeamForm(board) {
   state.teamEdit = board ? board.id : null;
   $("#team-form-heading").textContent = board ? "Edit team board" : "Create a team board";
   $("#team-form-submit").textContent = board ? "Save board" : "Create board";
-  $("#cancel-team-edit").hidden = !board;
+  $("#cancel-team-edit").hidden = false;
+  $("#cancel-team-edit").textContent = board ? "Cancel edit" : "Back";
   $("#team-name").value = board ? board.name : "";
   $("#team-desc").value = board ? board.description : "";
   teamDialogMode("form");
@@ -1627,8 +1666,10 @@ function renderTeamBoardsOnly() { /* keep the Team view cards in sync after appr
 async function refreshTeams() {
   try { await loadTeams(); } catch (e) { notify("#teams-message", e.message, true); }
 }
-$("#cancel-team-edit").addEventListener("click", () => { state.teamEdit = null; });
-$("#cancel-team-join").addEventListener("click", () => { $("#teams-dialog").close(); renderTeam(); });
+$("#choose-create").addEventListener("click", () => openTeamForm(null));
+$("#choose-join").addEventListener("click", openTeamJoin);
+$("#cancel-team-edit").addEventListener("click", openTeamChoose);
+$("#cancel-team-join").addEventListener("click", openTeamChoose);
 $("#team-join-form").addEventListener("submit", async event => {
   event.preventDefault();
   const code = $("#join-code-input").value.trim();
