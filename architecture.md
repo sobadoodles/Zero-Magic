@@ -260,6 +260,17 @@ test:line), and **status** — `Fixed`, `Mitigated (prototype scope)`, or
 matching tests; the review-checklist (`docs/specs/review-checklist.md`) already
 requires documented limitations.
 
+> **Mapped to OWASP Top 10:2025.** The headings below keep their original
+> numbering (audit trail); their 2025 categories are: **A01 Broken Access
+> Control** (now also **A10 SSRF**, folded in), **A02 Security
+> Misconfiguration** (below: was A05), **A03 Software Supply Chain Failures**
+> (was A06 Vulnerable & Outdated Components), **A04 Cryptographic Failures**
+> (was A02), **A05 Injection** (was A03), **A06 Insecure Design** (was A04),
+> **A07 Authentication Failures**, **A08 Software or Data Integrity Failures**,
+> **A09 Logging and Alerting Failures**, **A10 Handling of Exceptional
+> Conditions** (new, at the end). A follow-up commit will renumber the headings
+> in place; the substance is already 2025-aligned.
+
 ## A01 — Broken Access Control
 - **Risk:** a lower-privileged caller reaches an owner-only mutation.
 - **In the repo:** routers declare `dependencies=[Depends(require_user)]` at
@@ -427,8 +438,14 @@ requires documented limitations.
   with successful login clearing the user's counters. Sessions are single-use
   random tokens, hashed at rest, expired at 30 days; expired rows are pruned
   at each login. Logout deletes the session row server-side
-  (`auth.py:163–167`). Passwords 12–128 chars.
-- **Status:** **Fixed.**
+  (`auth.py:163–167`). Passwords are length-checked **12–128 chars**, but a
+  **visible-character rule is not yet applied to passwords** — `require_visible_text`
+  (used for card text) does not run on the password path, so twelve spaces currently
+  pass (BUG-9, open; backlog "quick validation bugs"). A short common-password blocklist
+  is also not yet in place.
+- **Status:** **Mitigated** — rate-limiting, hashing and session hygiene are enforced
+  and tested; the password *content* rule (reject invisible-only) is a recorded open gap,
+  not a fixed control.
   `tests/test_persistent_workspace.py::test_rate_limit`,
   `::test_expired_session`, `::test_cookie_and_logout_revocation`.
 
@@ -461,7 +478,7 @@ requires documented limitations.
   deployment path (PROJECT-KNOWLEDGE.md §10 item 9) lists audit logging as
   its own follow-on deliverable, not silent debt.
 
-## A10 — Server-Side Request Forgery (SSRF)
+## A10 (former) — Server-Side Request Forgery (SSRF) — *folded into A01 in the 2025 list*
 - **Risk:** user-supplied URLs or document macros make the server fetch
   arbitrary resources.
 - **In the repo:** **the app never makes outbound requests on user input.**
@@ -476,6 +493,27 @@ requires documented limitations.
   `tests/test_documents.py::test_entities_rejected`,
   `::test_zip_expansion_limit`, `::test_worker_does_not_inherit_api_key`,
   `::test_bad_files` (macro + DTD + encrypted cases).
+
+## A10 — Handling of Exceptional Conditions (added in the 2025 list)
+- **Risk:** a thrown exception leaks internals, leaves half-applied state, or is
+  swallowed so a failure is invisible.
+- **In the repo:** every broad `except Exception` **fails closed** — it rolls back the
+  SQLite transaction *and* restores the in-memory snapshot (`app/storage.py::transaction`
+  + `restore()`, see A08), then either re-raises or maps to a safe status. An unexpected
+  provider error returns a plain **500 with no stack, keys, or internals** in the body;
+  a malformed/deeply-nested JSON body is a **400**; an oversized/unknown id is **404**;
+  invalid payloads are **422**. **Recorded gaps (open — backlog hygiene batch):**
+  (1) a failed document import stores the *raw* exception text on the record and returns
+  it in `GET /knowledge`, which leaked a server filesystem path — the fix is to store a
+  generic reason for callers and log the detail server-side; (2) a lone UTF-16 surrogate
+  in a title returns **500 instead of 422** (it rolls back cleanly, so it fails closed,
+  but the status is wrong); (3) `/docs`, `/redoc`, `/openapi.json` are open to anonymous
+  visitors (also the A02/A05 misconfiguration item) — turn them off outside dev.
+- **Status:** **Mitigated (prototype scope).** Fail-closed behaviour and clean rollback
+  are enforced and tested (`test_batch_rolls_back_on_disk_failure`, `::test_card_batch_rolls_back`,
+  `::test_assignment_batch_rolls_back`, the 400/404/422 cases); the error-text leak,
+  surrogate-422, and `/docs`-off items are tracked follow-ups — a generic-error test will
+  land with each fix.
 
 ---
 
