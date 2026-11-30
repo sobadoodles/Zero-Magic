@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from app import runner
+from app import storage
 from app.runner import AgentResult, RunnerConfig, RunnerError
 
 
@@ -180,3 +181,78 @@ def test_run_card_provider_failure(monkeypatch):
     _install_fakes(monkeypatch, agent=boom)
     row = runner.run_card(45, cfg=CFG, card=ready_card(45))
     assert row["status"] == "failed" and row["reason"] == "provider"
+
+
+# --- P2: board write-back (real cards/auth code, not faked) ---------------------
+
+AGENT = {"id": 9149, "username": "runner-bot", "person_id": 9149, "name": "Runner Bot", "is_admin": True}
+
+_P2_IDS = (9149, 9150, 9151)
+
+
+@pytest.fixture(autouse=True)
+def _p2_isolation():
+    """The P2 tests write real rows; scrub them from the shared throwaway DB + in-memory
+    state after every test so module order can never leak them into another suite file."""
+    yield
+    for cid in _P2_IDS:
+        storage.cards.pop(cid, None)
+    storage.people.pop(9149, None)
+    for key in [k for k, v in storage.comments.items() if v.get("card_id") in _P2_IDS]:
+        storage.comments.pop(key, None)
+    runner._ensure_table()  # runner_runs is created lazily; make the DELETE below safe
+    with storage.lock, storage.connection() as db:
+        db.execute("DELETE FROM cards WHERE id IN (9149,9150,9151)")
+        db.execute("DELETE FROM people WHERE id=9149")
+        # comments.card_id lives inside the JSON data column, not as a real column
+        db.execute("DELETE FROM comments WHERE json_extract(data,'$.card_id') IN (9149,9150,9151)")
+        db.execute("DELETE FROM runner_runs WHERE card_id IN (9149,9150,9151)")
+
+
+def _seed_ready_card(card_id=9149):
+    """Put a Ready card + agent person into the live in-memory state that the real
+    change_card_stage / add_comment route functions read and write. team.people aliases
+    the same dict object as storage.people, so one mutation is seen by both."""
+    storage.people[9149] = {"id": 9149, "name": "Runner Bot", "skills": []}
+    card = ready_card(card_id, stage="Ready")
+    storage.cards[card_id] = card
+    return card
+
+
+def test_run_card_success_moves_card_to_checks_and_comments(monkeypatch):
+    card = _seed_ready_card(9149)
+    _install_fakes(monkeypatch, pr=("https://github.com/o/r/pull/3", 3))
+
+    row = runner.run_card(9149, cfg=CFG, card=card, agent_user=AGENT)
+
+    assert row["status"] == "passed" and row["pr_url"] == "https://github.com/o/r/pull/3"
+    assert storage.cards[9149]["stage"] == "Checks"           # state machine ran
+    comments = [c for c in storage.comments.values() if c["card_id"] == 9149]
+    assert len(comments) == 1
+    assert comments[0]["author"] == "Runner Bot"              # authored by the agent
+    assert "pull/3" in comments[0]["text"]                    # PR link posted
+
+
+def test_failed_run_never_touches_the_board(monkeypatch):
+    card = _seed_ready_card(9150)
+    _install_fakes(monkeypatch, agent=lambda p, wt, cfg: AgentResult(status="failed", reason="timeout"))
+    before = len(storage.comments)
+
+    row = runner.run_card(9150, cfg=CFG, card=card, agent_user=AGENT)
+
+    assert row["status"] == "failed"
+    assert storage.cards[9150]["stage"] == "Ready"            # not advanced
+    assert len(storage.comments) == before                     # no comment written
+
+
+def test_board_writeback_rejects_illegal_stage(monkeypatch):
+    # board_writeback starts by moving Ready->Building. A card in a terminal stage (Done)
+    # cannot go anywhere, so the state machine refuses (409) and the whole transaction
+    # rolls back — proving the runner cannot force an illegal board write.
+    card = _seed_ready_card(9151)
+    card["stage"] = "Done"
+    stage_before = storage.cards[9151]["stage"]
+    with pytest.raises(Exception) as err:
+        runner.board_writeback(9151, "https://github.com/o/r/pull/9", "s", 0.0, AGENT)
+    assert getattr(err.value, "status_code", None) == 409 or "Cannot move" in str(err.value)
+    assert storage.cards[9151]["stage"] == stage_before       # rolled back, not half-applied

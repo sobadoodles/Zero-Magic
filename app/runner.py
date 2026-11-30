@@ -393,14 +393,41 @@ def _has_active_run(card_id: int) -> bool:
         ).fetchone() is not None
 
 
+# --- board write-back (P2) ------------------------------------------------------
+
+def board_writeback(card_id: int, pr_url: str, summary: str, cost: float, agent_user: dict) -> None:
+    """Move a successful card to Checks and comment the PR link, acting as the agent.
+
+    Uses the real route functions inside ONE ``storage.transaction()`` (the same trusted
+    server-side pattern as the assistant's confirm path, docs/specs/agent-tools.md), so the
+    card state machine and comment validation still govern the writes — the runner cannot
+    make an illegal move or post an empty comment. Runs only on the success path: a failed
+    or noop run never touches the board.
+    """
+    from app import cards, storage
+    from app.schemas import CardStage, CardStageUpdate, CommentCreate
+
+    comment = (
+        f"🤖 Agent opened PR #{pr_url.rsplit('/', 1)[-1]}: {pr_url}\n"
+        f"Branch card/{card_id} · cost ${cost or 0:.4f}\n\n"
+        f"{(summary or '(no summary)').strip()[:2000]}"
+    )
+    with storage.transaction():
+        cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.BUILDING))
+        cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.CHECKS))
+        cards.add_comment(card_id, CommentCreate(text=comment), user=agent_user)
+
+
 # --- orchestration --------------------------------------------------------------
 
-def run_card(card_id: int, *, cfg: RunnerConfig | None = None, card: dict | None = None) -> dict:
+def run_card(card_id: int, *, cfg: RunnerConfig | None = None, card: dict | None = None,
+             agent_user: dict | None = None) -> dict:
     """Take a Ready card to an open pull request. Returns the runner_runs row.
 
     Every external dependency (``prepare_workspace`` / ``run_agent`` / ``commit_and_push`` /
     ``open_pull_request``) is a module-level function so tests replace them wholesale and
-    no test touches git, opencode or GitHub.
+    no test touches git, opencode or GitHub. When ``agent_user`` is given, a successful run
+    also moves the card to Checks and posts the PR link (P2 board write-back).
     """
     cfg = cfg or config()
 
@@ -433,6 +460,8 @@ def run_card(card_id: int, *, cfg: RunnerConfig | None = None, card: dict | None
             return _finish(run_id, card_id, result, reason=result.reason)
         head = commit_and_push(wt_dir, card, cfg)
         pr_url, pr_number = open_pull_request(card, head, result.summary, cfg)
+        if agent_user is not None:
+            board_writeback(card_id, pr_url, result.summary, result.cost, agent_user)
         return _finish(run_id, card_id, result, status="passed", head_sha=head,
                        pr_url=pr_url, pr_number=pr_number)
     except RunnerError as exc:
@@ -468,15 +497,37 @@ def _finish(run_id: str, card_id: int, result: AgentResult, *, status: str | Non
 
 # --- CLI ------------------------------------------------------------------------
 
+def resolve_agent_user() -> dict:
+    """Pick the board identity the runner writes back as (P2).
+
+    Default: the first admin account (workspace owner). Override with RUNNER_AGENT_USER_ID
+    for a dedicated bot/agent account — the intended least-privilege identity for real use.
+    """
+    from app import storage
+    from app.auth import user_read
+
+    wanted = os.getenv("RUNNER_AGENT_USER_ID")
+    with storage.connection() as db:
+        row = (db.execute("SELECT * FROM users WHERE id=?", (int(wanted),)).fetchone()
+               if wanted else
+               db.execute("SELECT * FROM users WHERE is_admin=1 ORDER BY id LIMIT 1").fetchone())
+    if row is None:
+        raise RunnerError("unknown", "no board account to write the run back as; set RUNNER_AGENT_USER_ID")
+    return user_read(row)
+
+
 def main(argv=None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Run one Ready card through the agent to a PR.")
     parser.add_argument("--card", type=int, required=True, help="card id (must be in Ready)")
+    parser.add_argument("--no-board", action="store_true",
+                        help="skip the P2 board write-back (produce the PR only)")
     args = parser.parse_args(argv)
 
     try:
-        row = run_card(args.card)
+        agent_user = None if args.no_board else resolve_agent_user()
+        row = run_card(args.card, agent_user=agent_user)
     except RunnerError as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
