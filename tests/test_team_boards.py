@@ -191,3 +191,88 @@ def test_owner_board_limit():
     for index in range(team_boards.MAX_BOARDS_PER_OWNER):
         create_board(owner, f"Team {index}")
     assert owner.post("/api/v1/team-boards", json={"name": "One too many"}).status_code == 409
+
+
+# --- create / edit with a description ----------------------------------------
+
+def test_board_list_carries_member_card_and_pending_counts():
+    owner = owner_client()
+    # First write ensures the default board (id 1); a card lands there.
+    boost = owner.post("/api/v1/cards", json={"title": "Boost", "goal": "G"}).json()
+    default_id = boost["board_id"]
+    # Atlas is created AFTER, so it is a distinct board with a higher id.
+    atlas = owner.post("/api/v1/team-boards", json={"name": "Atlas", "description": "Rockets"}).json()
+    bid = atlas["board"]["id"]
+    assert bid != default_id
+    # Subsequent writes go to the owner's FIRST membership (the default board).
+    land = owner.post("/api/v1/cards", json={"title": "Land", "goal": "G"}).json()
+    assert land["board_id"] == default_id
+    # Move Land to Atlas (simulating board-scoped authoring).
+    with storage.lock, storage.transaction() as db:
+        db.execute("UPDATE cards SET data=json_set(data,'$.board_id',?) WHERE id=?", (bid, land["id"]))
+        storage.cards[land["id"]]["board_id"] = bid
+    mina = teammate(owner, "Mina Kargar", "mina")
+    mina.post("/api/v1/team-boards/join", json={"code": atlas["join_code"]})
+    listed = {b["id"]: b for b in owner.get("/api/v1/team-boards").json()["boards"]}
+    atlas_row = listed[bid]
+    assert atlas_row["member_count"] == 1 and atlas_row["pending_count"] == 1
+    assert atlas_row["card_count"] == 1  # only Land
+    default_row = listed[default_id]
+    assert default_row["card_count"] == 1 and default_row["member_count"] == 1  # only Boost
+
+
+def test_create_and_edit_board_with_description():
+    owner = owner_client()
+    owner.post("/api/v1/team-boards", json={"name": "Atlas"})  # ensure default exists first
+    created = owner.post("/api/v1/team-boards",
+                         json={"name": "Orbit", "description": "Satellites and ground ops"}).json()
+    assert created["board"]["description"] == "Satellites and ground ops"
+    bid = created["board"]["id"]
+    edited = owner.patch(f"/api/v1/team-boards/{bid}", json={"name": "Orbit Labs"}).json()
+    assert edited["name"] == "Orbit Labs" and edited["description"] == "Satellites and ground ops"
+    # description is clearable ("" is allowed; it is not NonBlankText)
+    cleared = owner.patch(f"/api/v1/team-boards/{bid}", json={"description": ""}).json()
+    assert cleared["description"] == ""
+
+
+def test_edit_board_validation_and_ownership():
+    owner = owner_client()
+    owner.post("/api/v1/team-boards", json={"name": "Atlas"})
+    bid = owner.get("/api/v1/team-boards").json()["boards"][-1]["id"]
+    # Empty PATCH -> 422 (no silent no-op).
+    assert owner.patch(f"/api/v1/team-boards/{bid}", json={}).status_code == 422
+    # blank name -> 422 (NonBlankText), over-long description -> 422.
+    assert owner.patch(f"/api/v1/team-boards/{bid}", json={"name": "   "}).status_code == 422
+    assert owner.patch(f"/api/v1/team-boards/{bid}", json={"description": "x" * 301}).status_code == 422
+    # A non-owner member cannot edit; a stranger gets 404.
+    mina = teammate(owner, "Mina Kargar", "mina")
+    code = owner.post(f"/api/v1/team-boards/{bid}/join-code/rotate", json={}).json()["join_code"]
+    mina.post("/api/v1/team-boards/join", json={"code": code})
+    uid = [m for m in owner.get(f"/api/v1/team-boards/{bid}/members").json()["members"]
+           if m["username"] == "mina"][0]["user_id"]
+    owner.post(f"/api/v1/team-boards/{bid}/requests/{uid}/approve", json={})
+    assert mina.patch(f"/api/v1/team-boards/{bid}", json={"name": "Hijack"}).status_code == 403
+    ali = teammate(owner, "Ali Rezaei", "ali")
+    assert ali.patch(f"/api/v1/team-boards/{bid}", json={"name": "Nope"}).status_code == 404
+    # edit is audited
+    owner.patch(f"/api/v1/team-boards/{bid}", json={"name": "Renamed"})
+    with storage.connection() as db:
+        rows = db.execute("SELECT action FROM audit_log WHERE board_id=? AND action='board.edit'", (bid,)).fetchall()
+    assert len(rows) == 1
+
+
+def test_migration_adds_description_column_to_an_old_schema():
+    # Simulate a pre-description database: drop and recreate the table without it.
+    owner_client()
+    with storage.lock, storage.connection() as db:
+        db.execute("DELETE FROM board_members")
+        db.execute("DELETE FROM team_boards")
+        db.execute("DROP TABLE team_boards")
+        db.execute("""CREATE TABLE team_boards (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+            owner_user_id INTEGER NOT NULL REFERENCES users(id),
+            join_code_hash TEXT NOT NULL UNIQUE, join_code_rotated_at REAL NOT NULL, created_at REAL NOT NULL)""")
+    team_boards.migrate_stamp_records()  # must ALTER, not crash
+    with storage.connection() as db:
+        cols = [row["name"] for row in db.execute("PRAGMA table_info(team_boards)")]
+    assert "description" in cols

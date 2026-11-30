@@ -79,6 +79,7 @@ with connection() as db:
     CREATE INDEX IF NOT EXISTS attempts_scope ON login_attempts(scope, attempted_at);
     CREATE TABLE IF NOT EXISTS team_boards (
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
       owner_user_id INTEGER NOT NULL REFERENCES users(id),
       join_code_hash TEXT NOT NULL UNIQUE, join_code_rotated_at REAL NOT NULL, created_at REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS board_members (

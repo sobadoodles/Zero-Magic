@@ -204,8 +204,19 @@ without adding them here.
   the four headline numbers (Total / In Validation / Completed /
   Comments this week); the validation KPI wears `.kpi-attention` when
   non-zero. Both are read-only views over `GET /api/v1/stats`.
+- **Team roster** (`.team-grid`) — responsive grid of `.person-tile`
   buttons (avatar-lg + name + login state + per-stage load summary),
   min column 220px; tile click opens that person's profile view.
+- **Team boards** (`.team-card` in the Team view; `.teams-dialog` for
+  create/edit/join/members) — a board row is name (15px) + optional
+  `.team-desc` + `.team-meta` pills: `.role-pill` (Owner/Leader/Member),
+  `.team-count` (tabular members/cards), and the same `.attention-pill`
+  from the dashboard for pending approvals (yellow = a human must act).
+  `.team-actions` reuses `.row-btn` styling. The dialog has three modes
+  (create/edit form, join-by-code, member panel with inline
+  approve/reject) toggled by `teamDialogMode`; "Back" returns to the
+  inline list. The "New join code" button ROTATES (voids the old) —
+  labelled honestly because a shown-once code cannot be re-displayed.
 
 ## States & accessibility floor
 

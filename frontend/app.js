@@ -3,7 +3,7 @@ const $ = selector => document.querySelector(selector);
 const STAGES = ["Spec", "Ready", "Building", "Checks", "Validation", "Done"];
 const MOVES = {Spec:["Ready"], Ready:["Building"], Building:["Checks"], Checks:["Validation","Building"], Validation:["Done","Building"], Done:[]};
 let dragCard = null; // {id, stage} of the card currently being dragged; read by column dragover to decide a legal highlight.
-const state = {projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, personEdit:null, chatId:crypto.randomUUID(), proposal:null, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false};
+const state = {projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, personEdit:null, chatId:crypto.randomUUID(), proposal:null, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false, teams:[], teamEdit:null};
 
 /* Colour theme — a persisted UI preference (auto | light | dark). "auto" follows
    the OS via CSS prefers-color-scheme; light/dark force [data-theme] on <html>.
@@ -789,6 +789,7 @@ async function enterWorkspace(user) {
 }
 function expireSession() {
   state.selectedPRD=null;state.briefs=[];state.projects=[];state.chatProjectId=null;renderProjectOptions();renderBriefSelection();
+  state.teams=[];state.teamEdit=null;
   state.knowledgeDocs=[];state.knowledgePending=[];renderKnowledgePending();
   state.authEpoch++;state.user=null;state.cards=[];state.people=[];state.history=[];state.proposal=null;
   state.threadId=null;state.threadVersion++;state.loadVersion++;state.chatId=crypto.randomUUID();
@@ -1258,24 +1259,6 @@ function setView(name, profileId) {
 }
 for (const tab of document.querySelectorAll(".nav-view"))
   tab.addEventListener("click", () => setView(tab.dataset.view, null));
-function dashBlock(title, badge) {
-  const section = node("section","dash-block");
-  const head = node("div","dash-block-head");
-  head.append(node("h3","",title));
-  if (badge) head.append(node("span","attention-pill",badge));
-  section.append(head);
-  const rows = node("div","dash-rows"); section.append(rows);
-  const box = $("#me-content"); box.append(section); return rows;
-}
-function dashKpis(items) {
-  const strip = node("div","kpi-strip");
-  for (const item of items) {
-    const kpi = node("div","kpi" + (item.attention ? " kpi-attention" : ""));
-    kpi.append(node("b","",String(item.n)), node("span","",item.label));
-    strip.append(kpi);
-  }
-  $("#me-content").append(strip);
-}
 function dashRow(text, onOpen, meta) {
   const row = button("", "dash-row");
   row.append(node("span","",text));
@@ -1476,10 +1459,11 @@ function inlineReply(card, container, afterWrap) {
 async function renderTeam() {
   const grid = $("#team-content");
   stateView(grid, "loading", "Loading the team…");
-  try { await Promise.all([loadBoard(), loadPeople()]); }
+  try { await Promise.all([loadBoard(), loadPeople(), loadTeams()]); }
   catch (e) { stateView(grid, "error", "Could not load the team: " + e.message, () => setView("team")); return; }
   grid.replaceChildren();
   grid.append(node("h2","","The team."));
+  grid.append(teamsSection());
   const withLogin = state.people.filter(p => p.has_login).length;
   grid.append(node("p","team-sub","" + state.people.length + " people · " +
     withLogin + " with logins · click anyone for their dashboard"));
@@ -1521,3 +1505,170 @@ async function renderTeam() {
   }
   if (!state.people.length) grid.append(node("p","muted","No people yet. Add teammates from the People dialog."));
 }
+
+// --- Team boards: create, edit, info ----------------------------------------
+// The board model (docs/specs/boards.md): each team board is its own space.
+// This slice surfaces the boards you belong to and lets owners create/rename/
+// re-describe them; read isolation lands with P2b.
+const TEAM_ROLE_LABEL = {owner: "Owner", leader: "Leader", member: "Member"};
+async function loadTeams() {
+  const data = await api("/api/v1/team-boards");
+  state.teams = data.boards;
+}
+function teamsSection() {
+  const block = node("section","dash-block team-boards");
+  const head = node("div","dash-block-head");
+  head.append(node("h3","","Team boards"));
+  const controls = node("div","team-board-controls");
+  const join = button("Join with a code", "button-quiet");
+  join.addEventListener("click", openTeamJoin);
+  const add = button("+ New team board", "button-primary");
+  add.addEventListener("click", () => openTeamForm(null));
+  controls.append(join, add);
+  head.append(controls);
+  block.append(head);
+  if (!state.teams.length) { block.append(node("p","muted small","You are not in any team board yet.")); return block; }
+  for (const t of state.teams) {
+    const card = node("div","team-card");
+    const main = node("div","team-card-main");
+    main.append(node("strong","",t.name));
+    if (t.description) main.append(node("p","team-desc", t.description));
+    const meta = node("div","team-meta");
+    meta.append(node("span","role-pill", TEAM_ROLE_LABEL[t.role] || t.role));
+    if (t.status === "pending") meta.append(node("span","attention-pill","awaiting approval"));
+    if (typeof t.member_count === "number") meta.append(node("span","team-count", `${t.member_count} member${t.member_count===1?"":"s"}`));
+    if (t.pending_count) meta.append(node("span","attention-pill", `${t.pending_count} to approve`));
+    if (typeof t.card_count === "number") meta.append(node("span","team-count", `${t.card_count} cards`));
+    main.append(meta);
+    card.append(main);
+    const actions = node("div","team-actions");
+    if (t.is_owner) {
+      const edit = button("Edit", "row-btn"); edit.addEventListener("click", () => openTeamForm(t)); actions.append(edit);
+      const code = button("New join code", "row-btn"); code.title = "The code is shown once; this generates a fresh one and voids the old."; code.addEventListener("click", () => showJoinCode(t)); actions.append(code);
+    }
+    const members = button("Members", "row-btn"); members.addEventListener("click", () => showMembers(t)); actions.append(members);
+    if (actions.children.length) card.append(actions);
+    block.append(card);
+  }
+  return block;
+}
+function teamDialogMode(mode) {
+  $("#team-form").hidden = mode !== "form";
+  $("#team-join-form").hidden = mode !== "join";
+  $("#team-members").hidden = mode !== "members";
+}
+function openTeamForm(board) {
+  state.teamEdit = board ? board.id : null;
+  $("#team-form-heading").textContent = board ? "Edit team board" : "Create a team board";
+  $("#team-form-submit").textContent = board ? "Save board" : "Create board";
+  $("#cancel-team-edit").hidden = !board;
+  $("#team-name").value = board ? board.name : "";
+  $("#team-desc").value = board ? board.description : "";
+  teamDialogMode("form");
+  notify("#teams-message");
+  showDialog($("#teams-dialog"), null);
+  $("#team-name").focus();
+}
+function openTeamJoin() {
+  $("#join-code-input").value = "";
+  teamDialogMode("join");
+  notify("#teams-message");
+  showDialog($("#teams-dialog"), null);
+  $("#join-code-input").focus();
+}
+async function showMembers(board) {
+  teamDialogMode("members");
+  const box = $("#team-members");
+  box.replaceChildren(node("p","muted","Loading members…"));
+  box.hidden = false;
+  showDialog($("#teams-dialog"), null);
+  const render = roster => {
+    box.replaceChildren();
+    const head = node("div","dash-block-head");
+    head.append(node("h3","",`${board.name} · members`));
+    const back = button("Back","button-quiet"); back.addEventListener("click", () => { $("#teams-dialog").close(); renderTeam(); });
+    head.append(back);
+    box.append(head);
+    for (const m of roster.members) {
+      const row = node("div","member-row");
+      row.append(node("span","member-name", `${m.name} · @${m.username}`),
+        node("span","role-pill", TEAM_ROLE_LABEL[m.role] || m.role));
+      if (m.status === "pending" && roster.is_owner) {
+        const yes = button("Approve", "row-btn row-approve");
+        const no = button("Reject", "row-btn row-discard");
+        yes.addEventListener("click", () => decideJoin(board, m, true, yes));
+        no.addEventListener("click", () => decideJoin(board, m, false, no));
+        row.append(yes, no);
+      } else if (m.status === "pending") {
+        row.append(node("span","attention-pill","pending"));
+      }
+      box.append(row);
+    }
+    if (!roster.members.length) box.append(node("p","muted small","No members yet."));
+  };
+  try {
+    render(await api(`/api/v1/team-boards/${board.id}/members`));
+  } catch (e) { box.replaceChildren(); notify("#teams-message", e.message, true); }
+}
+async function decideJoin(board, member, approve, control) {
+  control.disabled = true;
+  try {
+    const verb = approve ? "approve" : "reject";
+    await api(`/api/v1/team-boards/${board.id}/requests/${member.user_id}/${verb}`, json("POST", {}));
+    notify("#teams-message", `${member.name} ${approve ? "approved" : "rejected"}.`);
+    await loadTeams();
+    showMembers(board); // re-render the panel with fresh data
+    renderTeamBoardsOnly();
+  } catch (e) { control.disabled = false; notify("#teams-message", e.message, true); }
+}
+function renderTeamBoardsOnly() { /* keep the Team view cards in sync after approvals */
+  const host = $("#team-content .team-boards"); if (host) host.replaceWith(teamsSection());
+}
+async function refreshTeams() {
+  try { await loadTeams(); } catch (e) { notify("#teams-message", e.message, true); }
+}
+$("#cancel-team-edit").addEventListener("click", () => { state.teamEdit = null; });
+$("#cancel-team-join").addEventListener("click", () => { $("#teams-dialog").close(); renderTeam(); });
+$("#team-join-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const code = $("#join-code-input").value.trim();
+  if (!code) return;
+  const submit = event.target.querySelector("[type=submit]"); submit.disabled = true;
+  try {
+    const result = await api("/api/v1/team-boards/join", json("POST", {code}));
+    $("#teams-dialog").close();
+    await loadTeams(); renderTeam();
+    notify("#message", result.message);
+  } catch (e) { notify("#teams-message", e.message, true); }
+  finally { submit.disabled = false; }
+});
+$("#team-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const name = $("#team-name").value.trim();
+  const description = $("#team-desc").value.trim();
+  if (!name) return;
+  const submit = $("#team-form-submit"); submit.disabled = true;
+  try {
+    if (state.teamEdit === null) {
+      const created = await api("/api/v1/team-boards", json("POST", {name, description}));
+      notify("#teams-message", `Created. Join code (shown once): ${created.join_code}`);
+    } else {
+      await api(`/api/v1/team-boards/${state.teamEdit}`, json("PATCH", {name, description}));
+      notify("#teams-message", "Board updated.");
+    }
+    state.teamEdit = null; $("#team-form").reset(); $("#cancel-team-edit").hidden = true;
+    $("#team-form-heading").textContent = "Create a team board";
+    await loadTeams();
+    $("#teams-dialog").close();
+    renderTeam();
+  } catch (e) { notify("#teams-message", e.message, true); }
+  finally { submit.disabled = false; }
+});
+async function showJoinCode(board) {
+  notify("#teams-message", "Loading code…");
+  try {
+    const result = await api(`/api/v1/team-boards/${board.id}/join-code/rotate`, json("POST", {}));
+    notify("#teams-message", `New join code for “${board.name}” (shown once): ${result.join_code}`);
+  } catch (e) { notify("#teams-message", e.message, true); }
+}
+

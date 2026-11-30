@@ -31,6 +31,16 @@ DEFAULT_BOARD_NAME = "Zero Magic"
 class BoardCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: NonBlankText = Field(max_length=80)
+    # description is clearable, so plain str ("" allowed), not NonBlankText.
+    description: str = Field(default="", max_length=300)
+
+
+class BoardEdit(BaseModel):
+    """PATCH: name and/or description. Each is validated only when present;
+    a body with neither is rejected so an empty PATCH cannot silently no-op."""
+    model_config = ConfigDict(extra="forbid")
+    name: NonBlankText | None = Field(default=None, max_length=80)
+    description: str | None = Field(default=None, max_length=300)
 
 
 class JoinInput(BaseModel):
@@ -53,15 +63,15 @@ def audit(db, actor_id, action, board_id, subject=None):
                (time.time(), actor_id, action, board_id, None if subject is None else str(subject)))
 
 
-def create_board_row(db, name, owner_id):
+def create_board_row(db, name, owner_id, description=""):
     count = db.execute("SELECT count(*) FROM team_boards WHERE owner_user_id=?", (owner_id,)).fetchone()[0]
     if count >= MAX_BOARDS_PER_OWNER:
         raise HTTPException(409, f"Each owner can have at most {MAX_BOARDS_PER_OWNER} team boards.")
     now = time.time()
     code = new_join_code()
     cursor = db.execute(
-        "INSERT INTO team_boards(name, owner_user_id, join_code_hash, join_code_rotated_at, created_at) VALUES (?,?,?,?,?)",
-        (name, owner_id, digest(normalize_code(code)), now, now))
+        "INSERT INTO team_boards(name, description, owner_user_id, join_code_hash, join_code_rotated_at, created_at) VALUES (?,?,?,?,?,?)",
+        (name, description, owner_id, digest(normalize_code(code)), now, now))
     board_id = cursor.lastrowid
     db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)", (board_id, owner_id, "owner", "active", now, now))
     audit(db, owner_id, "board.create", board_id)
@@ -87,9 +97,15 @@ def board_for_write(user):
 
 
 def migrate_stamp_records():
-    """P2 migration, run at startup: default board for pre-tenancy databases
-    (idempotent) + board_id stamped on every scoped record that lacks one."""
+    """P2 migration, run at startup: schema additions (description column on
+    databases created before it existed — idempotent ALTER), default board for
+    pre-tenancy databases, and board_id stamped on every scoped record."""
     with storage.transaction() as db:
+        columns = [row["name"] for row in db.execute("PRAGMA table_info(team_boards)")]
+        if columns and "description" not in columns:
+            # SQLite ADD COLUMN with a constant default is instant and safe;
+            # no rewrite, no data loss. Pre-tenancy DBs pick this up at boot.
+            db.execute("ALTER TABLE team_boards ADD COLUMN description TEXT NOT NULL DEFAULT ''")
         ensure_default_board(db)
         first = db.execute("SELECT id FROM team_boards ORDER BY id LIMIT 1").fetchone()
         if first is None:
@@ -111,7 +127,8 @@ def ensure_default_board(db):
     owner = db.execute("SELECT id FROM users WHERE is_admin=1 ORDER BY id LIMIT 1").fetchone()
     if owner is None:
         return
-    board_id, _ = create_board_row(db, DEFAULT_BOARD_NAME, owner["id"])
+    board_id, _ = create_board_row(db, DEFAULT_BOARD_NAME, owner["id"],
+                                   "The original workspace board, migrated automatically.")
     now = time.time()
     for user in db.execute("SELECT id FROM users WHERE id<>? ORDER BY id", (owner["id"],)).fetchall():
         db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)", (board_id, user["id"], "member", "active", now, now))
@@ -139,17 +156,30 @@ def owner_of(db, board_id, user):
 
 
 def board_view(row, user):
-    return {"id": row["id"], "name": row["name"], "role": row["role"], "status": row["status"],
-            "is_owner": row["owner_user_id"] == user["id"]}
+    data = dict(row)  # callers pass either an sqlite3.Row or a merged dict
+    view = {"id": data["id"], "name": data["name"], "description": data.get("description", ""),
+            "role": data["role"], "status": data["status"],
+            "is_owner": data["owner_user_id"] == user["id"]}
+    # The list query adds these columns; create/edit responses omit them.
+    for count_field in ("member_count", "pending_count", "card_count"):
+        if count_field in data:
+            view[count_field] = data[count_field]
+    return view
 
 
 @router.get("")
 def list_boards(user=Depends(require_user)):
     with storage.transaction() as db:
         ensure_default_board(db)
+        # Member/pending counts ride along so the board list shows real info
+        # without the frontend making one members call per board (N+1).
         rows = db.execute(
-            "SELECT b.id, b.name, b.owner_user_id, m.role, m.status FROM team_boards b "
-            "JOIN board_members m ON m.board_id=b.id WHERE m.user_id=? ORDER BY b.created_at, b.id",
+            "SELECT b.id, b.name, b.description, b.owner_user_id, m.role, m.status, "
+            "(SELECT count(*) FROM board_members a WHERE a.board_id=b.id AND a.status='active') AS member_count, "
+            "(SELECT count(*) FROM board_members a WHERE a.board_id=b.id AND a.status='pending') AS pending_count, "
+            "(SELECT count(*) FROM cards c WHERE json_extract(c.data,'$.board_id')=b.id) AS card_count "
+            "FROM team_boards b JOIN board_members m ON m.board_id=b.id WHERE m.user_id=? "
+            "ORDER BY b.created_at, b.id",
             (user["id"],)).fetchall()
         return {"boards": [board_view(row, user) for row in rows]}
 
@@ -157,10 +187,27 @@ def list_boards(user=Depends(require_user)):
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_board(payload: BoardCreate, user=Depends(require_user)):
     with storage.transaction() as db:
-        board_id, code = create_board_row(db, payload.name.strip(), user["id"])
-        row = db.execute("SELECT id, name, owner_user_id FROM team_boards WHERE id=?", (board_id,)).fetchone()
+        board_id, code = create_board_row(db, payload.name.strip(), user["id"], payload.description.strip())
+        row = db.execute("SELECT id, name, description, owner_user_id FROM team_boards WHERE id=?", (board_id,)).fetchone()
         return {"board": board_view({**dict(row), "role": "owner", "status": "active"}, user),
                 "join_code": code, "join_code_note": "Shown once. Share it with teammates, then rotate it if it leaks."}
+
+
+@router.patch("/{board_id}")
+def edit_board(board_id: int, payload: BoardEdit, user=Depends(require_user)):
+    """Rename and/or re-describe a board. Owner-only; at least one field must
+    be sent (an empty PATCH is a client bug, not a silent no-op). Audited."""
+    if payload.name is None and payload.description is None:
+        raise HTTPException(422, "Send a name, a description, or both.")
+    with storage.transaction() as db:
+        owner_of(db, board_id, user)
+        if payload.name is not None:
+            db.execute("UPDATE team_boards SET name=? WHERE id=?", (payload.name.strip(), board_id))
+        if payload.description is not None:
+            db.execute("UPDATE team_boards SET description=? WHERE id=?", (payload.description.strip(), board_id))
+        audit(db, user["id"], "board.edit", board_id)
+        row = db.execute("SELECT id, name, description, owner_user_id FROM team_boards WHERE id=?", (board_id,)).fetchone()
+        return board_view({**dict(row), "role": "owner", "status": "active"}, user)
 
 
 @router.post("/join")

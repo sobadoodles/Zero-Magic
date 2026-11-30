@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Zero Magic — Board</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2026-12-01-1">
+  <link rel="stylesheet" href="/static/styles.css?v=2026-12-01-2">
   <script defer src="/static/vendor/marked.umd.js"></script>
   <script defer src="/static/vendor/purify.min.js"></script>
-  <script defer src="/static/app.js?v=2026-12-01-1"></script>
+  <script defer src="/static/app.js?v=2026-12-01-2"></script>
 </head>
 <body>
 <section id="auth-screen" class="auth-screen" aria-labelledby="auth-heading" hidden>
@@ -73,6 +73,16 @@
   <header class="dialog-header"><div><p class="eyebrow">The people behind the work</p><h2 id="team-heading">Your team.</h2></div><button class="icon-button" data-close aria-label="Close people">×</button></header>
   <p class="muted small">Skills help match work to people. The owner can invite teammates to create their own login.</p><p id="team-message" class="feedback" role="status"></p><div id="people-list"></div>
   <form id="person-form"><h3 id="person-form-heading">Add a person</h3><label for="person-name">Name</label><input id="person-name" name="name" required maxlength="100"><label for="person-skills">Skills <span class="muted small">— separated by commas</span></label><input id="person-skills" name="skills" placeholder="Python, FastAPI, testing"><label for="person-role">Responsibility / context</label><textarea id="person-role" name="responsibility" rows="2" placeholder="What do they usually work on?"></textarea><div class="form-actions"><button type="button" id="cancel-person-edit" hidden>Cancel edit</button><button type="submit" class="button-primary">Add person</button></div></form>
+</dialog>
+
+<dialog id="teams-dialog" class="teams-dialog" aria-labelledby="teams-heading">
+  <header class="dialog-header"><div><p class="eyebrow">Isolated spaces for each team</p><h2 id="teams-heading">Team boards.</h2></div><button class="icon-button" data-close aria-label="Close team boards">×</button></header>
+  <p class="muted small">Each team board is its own space. People join with the board's code and the owner approves them. Read isolation lands in the next phase; boards you own can be renamed and described now.</p>
+  <p id="teams-message" class="feedback" role="status"></p>
+  <div id="teams-list"></div>
+  <div id="team-members" hidden></div>
+  <form id="team-join-form" hidden><h3>Join a team board</h3><label for="join-code-input">Join code</label><input id="join-code-input" required maxlength="60" placeholder="XXXX-XXXX-…" autocomplete="off"><div class="form-actions"><button type="button" id="cancel-team-join">Cancel</button><button type="submit" class="button-primary">Request to join</button></div></form>
+  <form id="team-form"><h3 id="team-form-heading">Create a team board</h3><label for="team-name">Name</label><input id="team-name" name="name" required maxlength="80" placeholder="e.g. Atlas squad"><label for="team-desc">Description</label><textarea id="team-desc" name="description" rows="2" maxlength="300" placeholder="What is this board for?"></textarea><div class="form-actions"><button type="button" id="cancel-team-edit" hidden>Cancel edit</button><button type="submit" class="button-primary" id="team-form-submit">Create board</button></div></form>
 </dialog>
 
 <dialog id="assistant-dialog" class="assistant-panel" aria-labelledby="assistant-heading">
