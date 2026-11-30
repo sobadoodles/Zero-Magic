@@ -198,6 +198,14 @@ without adding them here.
 
 ## States & accessibility floor
 
+- Every screen has **four states** (week-5 deck / design law): `data`,
+  `empty` (`.state-empty`, dashed ring + message), `loading`
+  (`.state-loading` with `.skeleton-line` shimmer, `role="status"`), and
+  `error` (`.state-error` with `role="alert"`, short message + a Try again
+  button that re-runs the view loader). `stateView(el, kind, message, retry)`
+  in app.js is the only renderer; views never invent a spinner of their own.
+  The shimmer respects `prefers-reduced-motion`.
+
 - Every interactive target ≥44px; `:focus-visible` 3px `--accent` outline,
   offset 3px. Do not remove without adding an alternative.
 - Motion is ≤.15s; only shadow/transform/border-color/opacity transition.
@@ -210,6 +218,12 @@ without adding them here.
   middleware laws in `docs/specs/review-checklist.md` apply to UI too.
 - Persian/Arabic correctness (RTL pass) is **open work** — tracked as BUG-5;
   new components should not assume left-to-right punctuation runs.
+  Direction now has a `.dir-toggle` in the nav footer (LTR / فارسی,
+  persisted in `localStorage`) that sets `dir` on `<html>`: our users read
+  Persian right to left, so layout uses logical properties and flips as a
+  whole (`[dir="rtl"] .workspace` swaps the sidebar to the end side);
+  user-supplied text uses `dir="auto"` so a Persian comment lays out
+  correctly even in the LTR UI. Vazirmatn font is still pending.
 
 ## Extensions
 

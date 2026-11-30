@@ -197,3 +197,21 @@ dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);bor
 .person-tile:hover{border-color:var(--accent);box-shadow:var(--shadow);transform:translateY(-1px)}
 .person-tile strong{font-size:15px}
 .person-tile .muted{font-weight:400}
+.dir-toggle{display:inline-flex;gap:2px;padding:3px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-pill)}
+.dir-toggle button{min-height:0;height:30px;padding:0 10px;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);font-size:12px;font-weight:600;cursor:pointer}
+.dir-toggle button:hover{background:var(--accent-soft);color:var(--accent)}
+.dir-toggle button[aria-pressed="true"]{background:var(--accent);color:var(--accent-contrast)}
+.state-empty{display:grid;justify-items:center;gap:var(--space-2);text-align:center;color:var(--muted);padding:var(--space-6) 0;font-size:14px}
+.state-empty::before{content:"";width:28px;height:28px;border:1.5px dashed var(--muted);border-radius:50%;opacity:.55}
+.state-loading{display:grid;gap:var(--space-2);padding:var(--space-5) 0}
+.skeleton-line{display:block;height:14px;border-radius:var(--r-pill);background:linear-gradient(90deg,var(--line),var(--bg),var(--line));background-size:200% 100%;animation:shimmer 1.4s linear infinite}
+.skeleton-line.short{width:60%}
+@keyframes shimmer{to{background-position:-200% 0}}
+.state-error{background:var(--panel);border:1px solid var(--error);border-radius:var(--r);padding:var(--space-5);display:grid;gap:var(--space-3);justify-items:start}
+.state-error p{margin:0;color:var(--error);font-size:14px}
+@media(prefers-reduced-motion:reduce){.skeleton-line{animation:none}}
+:root[dir="rtl"] .workspace{grid-template-columns:1fr 230px}
+:root[dir="rtl"] .side-nav{border-right:0;border-inline-start:1px solid var(--line)}
+:root[dir="rtl"] .nav-view,:root[dir="rtl"] .nav-item,:root[dir="rtl"] .account-button{text-align:right}
+:root[dir="rtl"] #people-count{float:left}
+:root[dir="rtl"] .dash-row,:root[dir="rtl"] .workload-row{direction:rtl}

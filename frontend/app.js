@@ -31,6 +31,37 @@ function node(tag, className, text) {
 function button(text, className = "button-quiet") {
   const el = node("button", className, text); el.type = "button"; return el;
 }
+// Four states every screen has (design.md / week 5 deck): data, empty, loading, error.
+// Callers replace the container with whichever state applies.
+function stateView(el, kind, message, retry) {
+  el.replaceChildren();
+  if (kind === "empty") {
+    el.append(node("p","state-empty", message || "Nothing here yet."));
+  } else if (kind === "loading") {
+    const box = node("div","state-loading");
+    box.setAttribute("role","status"); box.setAttribute("aria-live","polite");
+    box.append(node("span","skeleton-line"),node("span","skeleton-line short"),node("span","muted small", message || "Loading…"));
+    el.append(box);
+  } else if (kind === "error") {
+    const box = node("div","state-error");
+    box.setAttribute("role","alert");
+    box.append(node("p","", message || "Something went wrong."));
+    if (retry) { const b = button("Try again","button-quiet"); b.addEventListener("click", retry); box.append(b); }
+    el.append(box);
+  }
+  return el;
+}
+function setDirection(dir) {
+  const root = document.documentElement;
+  root.dir = dir;
+  for (const b of document.querySelectorAll("[data-dir]")) b.setAttribute("aria-pressed", b.dataset.dir === dir ? "true" : "false");
+  try { localStorage.setItem("zm-dir", dir); } catch (e) {}
+}
+for (const b of document.querySelectorAll("[data-dir]"))
+  b.addEventListener("click", () => setDirection(b.dataset.dir));
+try { const saved = localStorage.getItem("zm-dir"); if (saved === "rtl" || saved === "ltr") setDirection(saved); } catch (e) {}
+setDirection(document.documentElement.dir || "ltr");
+// User-provided text is laid out in its own direction without flipping the UI.
 function notify(target, text = "", error = false) {
   const el = typeof target === "string" ? $(target) : target;
   el.textContent = text; el.classList.toggle("error", error);
@@ -1263,12 +1294,13 @@ function dashKpis(items) {
 }
 async function renderMe() {
   const box = $("#me-content");
-  box.replaceChildren(node("p","muted","Loading your dashboard…"));
-  await Promise.all([loadBoard(), loadPeople()]);
+  stateView(box, "loading", "Loading your dashboard…");
+  try { await Promise.all([loadBoard(), loadPeople()]); }
+  catch (e) { stateView(box, "error", "Could not load your dashboard: " + e.message, () => setView("me", state.profilePerson)); return; }
   const pid = state.profilePerson ?? state.user?.person_id;
   const person = personById(pid);
   box.replaceChildren();
-  if (!person) { box.append(node("p","muted","This account has no team profile yet.")); return; }
+  if (!person) { stateView(box, "empty", "This account has no team profile yet."); return; }
   const isSelf = state.user && person.id === state.user.person_id;
   // Parallel fetch of the two feeds; the previews endpoint is account-bound
   // and therefore asked only in self mode (others get an empty list locally).
@@ -1369,8 +1401,9 @@ async function openBriefWith(id, opener) {
 }
 async function renderTeam() {
   const grid = $("#team-content");
-  grid.replaceChildren(node("p","muted","Loading the team…"));
-  await Promise.all([loadBoard(), loadPeople()]);
+  stateView(grid, "loading", "Loading the team…");
+  try { await Promise.all([loadBoard(), loadPeople()]); }
+  catch (e) { stateView(grid, "error", "Could not load the team: " + e.message, () => setView("team")); return; }
   grid.replaceChildren();
   grid.append(node("h2","","The team."));
   const withLogin = state.people.filter(p => p.has_login).length;
