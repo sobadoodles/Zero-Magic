@@ -412,6 +412,14 @@ def _has_active_run(card_id: int) -> bool:
 
 # --- board write-back (P2) ------------------------------------------------------
 
+def _pr_comment(card_id: int, pr_url: str, summary: str, cost: float) -> str:
+    return (
+        f"🤖 Agent opened PR #{pr_url.rsplit('/', 1)[-1]}: {pr_url}\n"
+        f"Branch card/{card_id} · cost ${cost or 0:.4f}\n\n"
+        f"{(summary or '(no summary)').strip()[:2000]}"
+    )
+
+
 def board_writeback(card_id: int, pr_url: str, summary: str, cost: float, agent_user: dict) -> None:
     """Move a successful card to Checks and comment the PR link, acting as the agent.
 
@@ -424,47 +432,131 @@ def board_writeback(card_id: int, pr_url: str, summary: str, cost: float, agent_
     from app import cards, storage
     from app.schemas import CardStage, CardStageUpdate, CommentCreate
 
-    comment = (
-        f"🤖 Agent opened PR #{pr_url.rsplit('/', 1)[-1]}: {pr_url}\n"
-        f"Branch card/{card_id} · cost ${cost or 0:.4f}\n\n"
-        f"{(summary or '(no summary)').strip()[:2000]}"
-    )
+    comment = _pr_comment(card_id, pr_url, summary, cost)
     with storage.transaction():
         cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.BUILDING))
         cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.CHECKS))
         cards.add_comment(card_id, CommentCreate(text=comment), user=agent_user)
 
 
+# --- board access abstraction (P4 W1b) ------------------------------------------
+
+class BoardClient:
+    """How the runner reads the board and records its result. Two impls: LocalBoard (the
+    CLI/tests, in-process against the snapshot store) and HttpBoard (the poll worker, a
+    separate process that must not open the SQLite file, so it uses the API as an agent
+    token). run_card talks only to this interface."""
+
+    def get_card(self, card_id): raise NotImplementedError
+    def list_ready(self): raise NotImplementedError
+    def record_run(self, row): raise NotImplementedError
+    def active_run_exists(self, card_id): raise NotImplementedError
+    def writeback(self, card_id, pr_url, summary, cost): raise NotImplementedError
+
+
+class LocalBoard(BoardClient):
+    """In-process board access (server stopped). Wraps the module's storage helpers."""
+
+    def __init__(self, agent_user=None):
+        self.agent_user = agent_user
+
+    def get_card(self, card_id):
+        from app import storage
+        return storage.cards.get(card_id)
+
+    def list_ready(self):
+        from app import storage
+        return [c for c in storage.cards.values() if c.get("stage") == "Ready"]
+
+    def record_run(self, row):
+        record_run(row)  # module func: INSERT OR REPLACE by id
+
+    def active_run_exists(self, card_id):
+        return _has_active_run(card_id)
+
+    def writeback(self, card_id, pr_url, summary, cost):
+        if self.agent_user is not None:
+            board_writeback(card_id, pr_url, summary, cost, self.agent_user)
+
+
+class HttpBoard(BoardClient):
+    """HTTP board access for the poll worker (server running). Auth is an agent Bearer
+    token (`docs/specs/api-tokens.md`); the CSRF guard allows a Bearer-only mutation."""
+
+    def __init__(self, base_url, token):
+        self.base = base_url.rstrip("/")
+        self.token = token
+
+    def _request(self, method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(f"{self.base}{path}", data=data, method=method, headers={
+            "Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
+            "Accept": "application/vnd.github+json", "User-Agent": "zero-magic-worker"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                raw = resp.read()
+                return resp.status, (json.loads(raw) if raw else {})
+        except urllib.error.HTTPError as exc:
+            return exc.code, {}
+
+    def get_card(self, card_id):
+        status, data = self._request("GET", f"/api/v1/cards/{card_id}")
+        return data if status == 200 else None
+
+    def list_ready(self):
+        status, cards = self._request("GET", "/api/v1/cards")
+        if status != 200:
+            return []
+        return [c for c in cards if c.get("stage") == "Ready"]
+
+    def record_run(self, row):
+        body = {k: v for k, v in row.items() if k != "id"}
+        body["run_id"] = row["id"]
+        self._request("POST", "/api/v1/runner/runs", body)
+
+    def active_run_exists(self, card_id):
+        status, data = self._request("GET", f"/api/v1/runner/runs?card_id={card_id}")
+        return status == 200 and any(r.get("status") == "running" for r in data.get("runs", []))
+
+    def writeback(self, card_id, pr_url, summary, cost):
+        self._request("PATCH", f"/api/v1/cards/{card_id}/stage", {"stage": "Building"})
+        self._request("PATCH", f"/api/v1/cards/{card_id}/stage", {"stage": "Checks"})
+        self._request("POST", f"/api/v1/cards/{card_id}/comments",
+                      {"text": _pr_comment(card_id, pr_url, summary, cost)})
+
+
 # --- orchestration --------------------------------------------------------------
 
 def run_card(card_id: int, *, cfg: RunnerConfig | None = None, card: dict | None = None,
-             agent_user: dict | None = None) -> dict:
+             agent_user: dict | None = None, board: BoardClient | None = None) -> dict:
     """Take a Ready card to an open pull request. Returns the runner_runs row.
 
-    Every external dependency (``prepare_workspace`` / ``run_agent`` / ``commit_and_push`` /
-    ``open_pull_request``) is a module-level function so tests replace them wholesale and
-    no test touches git, opencode or GitHub. When ``agent_user`` is given, a successful run
-    also moves the card to Checks and posts the PR link (P2 board write-back).
+    Board access goes through ``board`` (default ``LocalBoard`` — in-process, used by the
+    CLI and tests; the worker passes ``HttpBoard``). ``prepare_workspace`` / ``run_agent`` /
+    ``commit_and_push`` / ``open_pull_request`` are module-level so tests replace them and
+    no test touches git, opencode or GitHub. A successful run advances the card to Checks
+    and posts the PR link when a write-back identity is available.
     """
     cfg = cfg or config()
+    if board is None:
+        board = LocalBoard(agent_user=agent_user)
 
     if card is None:
-        from app import storage
-        card = storage.cards.get(card_id)
+        card = board.get_card(card_id)
 
     if card is None:
         raise RunnerError("unknown", f"card {card_id} does not exist")
     if card.get("stage") != "Ready":
         raise RunnerError("unknown", f"card {card_id} is not Ready (stage={card.get('stage')!r})")
-    if _has_active_run(card_id):
+    if board.active_run_exists(card_id):
         raise RunnerError("unknown", f"card {card_id} already has a run in progress")
 
     run_id = uuid.uuid4().hex
-    now = time.time()
-    record_run({"id": run_id, "card_id": card_id, "branch": f"card/{card_id}", "base": cfg.base,
-                "head_sha": None, "pr_url": None, "pr_number": None, "session_id": None,
-                "status": "running", "reason": None, "cost": None, "tokens_in": None,
-                "tokens_out": None, "created_at": now, "finished_at": None, "log": None})
+    created = time.time()
+    board.record_run({"id": run_id, "card_id": card_id, "branch": f"card/{card_id}", "base": cfg.base,
+                      "head_sha": None, "pr_url": None, "pr_number": None, "session_id": None,
+                      "status": "running", "reason": None, "cost": None, "tokens_in": None,
+                      "tokens_out": None, "created_at": created, "finished_at": None, "log": None})
 
     wt_dir: Path | None = None
     result = AgentResult(status="failed", reason="unknown")
@@ -474,41 +566,36 @@ def run_card(card_id: int, *, cfg: RunnerConfig | None = None, card: dict | None
         result = run_agent(prompt, wt_dir, cfg)
 
         if result.status == "failed":
-            return _finish(run_id, card_id, result, reason=result.reason)
+            return _finish(board, run_id, card_id, created, result, cfg.base,
+                           status="failed", reason=result.reason)
         head = commit_and_push(wt_dir, card, cfg)
         pr_url, pr_number = open_pull_request(card, head, result.summary, cfg)
-        if agent_user is not None:
-            board_writeback(card_id, pr_url, result.summary, result.cost, agent_user)
-        return _finish(run_id, card_id, result, status="passed", head_sha=head,
-                       pr_url=pr_url, pr_number=pr_number)
+        board.writeback(card_id, pr_url, result.summary, result.cost)
+        return _finish(board, run_id, card_id, created, result, cfg.base,
+                       status="passed", head_sha=head, pr_url=pr_url, pr_number=pr_number)
     except RunnerError as exc:
-        return _finish(run_id, card_id, result, status="failed", reason=exc.reason, error=str(exc))
+        return _finish(board, run_id, card_id, created, result, cfg.base,
+                       status="failed", reason=exc.reason, error=str(exc))
     finally:
         if wt_dir and not cfg.keep_worktree:
             remove_workspace(wt_dir)
 
 
-def _finish(run_id: str, card_id: int, result: AgentResult, *, status: str | None = None,
-            reason: str | None = None, head_sha: str | None = None, pr_url: str | None = None,
-            pr_number: int | None = None, error: str | None = None) -> dict:
-    from app import storage
-
+def _finish(board: BoardClient, run_id: str, card_id: int, created: float, result: AgentResult,
+            base: str, *, status: str | None = None, reason: str | None = None,
+            head_sha: str | None = None, pr_url: str | None = None, pr_number: int | None = None,
+            error: str | None = None) -> dict:
+    """Build the final run row and upsert it via the board client. Status is forced to
+    ``failed`` on any error, even when the agent itself reported success (a post-agent
+    push/PR failure is a failed run)."""
     final_status = status or ("passed" if result.status == "passed" else "failed")
     log_tail = (error or result.summary or "").replace("\r", "")[-4000:]
-    row = {"id": run_id, "card_id": card_id, "branch": f"card/{card_id}", "base": None,
+    row = {"id": run_id, "card_id": card_id, "branch": f"card/{card_id}", "base": base,
            "head_sha": head_sha, "pr_url": pr_url, "pr_number": pr_number,
            "session_id": result.session_id, "status": final_status, "reason": reason,
            "cost": result.cost, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out,
-           "created_at": None, "finished_at": time.time(), "log": log_tail}
-
-    with storage.lock, storage.connection() as db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute(
-            "UPDATE runner_runs SET head_sha=:head_sha, pr_url=:pr_url, pr_number=:pr_number, "
-            "session_id=:session_id, status=:status, reason=:reason, cost=:cost, "
-            "tokens_in=:tokens_in, tokens_out=:tokens_out, finished_at=:finished_at, log=:log "
-            "WHERE id=:id", row,
-        )
+           "created_at": created, "finished_at": time.time(), "log": log_tail}
+    board.record_run(row)
     return row
 
 

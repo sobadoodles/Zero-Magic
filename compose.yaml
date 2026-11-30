@@ -24,18 +24,18 @@ services:
       retries: 3
       start_period: 15s
 
-  # Worker service is pending app/worker.py (P4 W2, docs/specs/worker-and-deployment.md).
-  # It is a pure HTTP client of web (agent Bearer token) and does NOT mount the data
-  # volume — uncomment once `python -m app.worker` exists.
-  #
-  # worker:
-  #   build: .
-  #   command: ["python", "-m", "app.worker"]
-  #   env_file: .env
-  #   depends_on:
-  #     web:
-  #       condition: service_healthy
-  #   restart: unless-stopped
+  # The poll worker: same image, different command. It is a pure HTTP client of web
+  # (agent Bearer token) and does NOT mount the data volume.
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    environment:
+      RUNNER_API_URL: "http://web:8000"     # reach the API over the compose network
+    env_file: .env                            # RUNNER_AGENT_TOKEN, GITHUB_TOKEN, MODELS, …
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   zm-data:
