@@ -41,12 +41,32 @@ Last update: 25 Nov 2026, mid "Me/Team views".
       Build order: 1) inline approvals + reply (no P2 needed) · 2) P2
       scoping · 3) Leader role + join-approval UI · 4) `card_user_state`
       triage · 5) P3/P4 board-scoped docs/dashboard.
-- [ ] **Per-team boards** — spec `docs/specs/boards.md` (25 Nov). Phases:
-      P0 spec + migration fixture · P1 board + join code + owner approval
-      (`1049544`, 10 tests) · P2 scope cards/comments/projects/people ·
-      P3 scope documents/briefs/proposals/assistant/budgets ·
-      P4 team dashboard (name, per-person stats, updates) ·
-      P5 palette from `ui ux/` (black primary, attention yellow).
+- [x] **Project log** — shipped this batch: card_events stream (created/moved/
+      commented/assigned/unassigned), GET /projects/{id}/activity, "Log"
+      button per project row, dialog verified by screenshot. Decided 1 Dec.
+- [ ] **Deadlines** — card due dates: a `due_date` on cards, set from the card
+      drawer, shown on the board card and Me view; overdue + not-Done wears
+      the attention yellow and raises a bell item ("N cards overdue");
+      setting/moving a deadline becomes a `card_events` kind so project logs
+      and future KPIs (on-time rate, overdue count) come free. Sketch needs
+      one mentor decision: per-card only, or also per-project milestone dates.
+- [ ] **Notifications bell wiring** (backend ready: /notifications, alerts,
+      comment_reads; frontend markup partial, JS unwired) + unseen-comment
+      dots on board cards.
+- [ ] **Account sheet upgrade** — edit name/skills/job title/contact/status +
+      away switch, change-password form, sign-out-everywhere, my-tokens list
+      (endpoints already committed on this branch).
+- [ ] **Glance report on Me** — donut (% done) + ranked stage bars
+      (Training-Tracker style; CSS ready, JS builder pending).
+- [ ] **Global search** in the rail (cards + people).
+- [ ] **Persian UI language** (string table + data-i18n; merges the dir-toggle).
+- [x] **Teams dialog restyle** — "+" chooser popup ("Create a board" / "Join
+      with a code"), LeaseFlow panels, roomy list rows (chosen 1 Dec; verified
+      via direct screenshot review — and the screenshots caught the stacked-
+      dialog and double-intro bugs fixed in the same batch).
+- [ ] **Conftest shared-reset refactor** — the per-file table tuples have now
+      caused two FK incidents (team_boards, then alerts/comment_reads/card_events).
+      Move the list to one conftest helper; files stop hand-enumerating tables.
 - [ ] **Visual follow-ups** (found during the smoke, small): dead `.app-bar`/
       `.header-actions` CSS cleanup; RTL pass should extend to the new nav rows;
       chart colours from the pastel folder set when KPI stats land.
