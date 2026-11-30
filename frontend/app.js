@@ -124,6 +124,7 @@ for (const dialog of document.querySelectorAll("dialog")) {
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeDialog(dialog);
   });
 }
+function initials(name) { return name.split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase(); }
 function kpiNode(n, label, attention) {
   const kpi = node("div","kpi" + (attention ? " kpi-attention" : ""));
   kpi.append(node("b","",String(n)), node("span","",label));
