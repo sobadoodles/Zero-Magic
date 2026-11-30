@@ -103,6 +103,13 @@ with connection() as db:
       actor_name TEXT NOT NULL, text TEXT NOT NULL, created_at REAL NOT NULL);
     CREATE INDEX IF NOT EXISTS card_events_project ON card_events(project_id, created_at);
     CREATE INDEX IF NOT EXISTS card_events_card ON card_events(card_id, created_at);
+    CREATE TABLE IF NOT EXISTS runner_runs (
+      id TEXT PRIMARY KEY, card_id INTEGER NOT NULL, branch TEXT, base TEXT,
+      head_sha TEXT, pr_url TEXT, pr_number INTEGER, session_id TEXT,
+      status TEXT NOT NULL, reason TEXT, cost REAL, tokens_in INTEGER,
+      tokens_out INTEGER, created_at REAL NOT NULL, finished_at REAL, log TEXT);
+    CREATE INDEX IF NOT EXISTS runner_runs_card ON runner_runs(card_id, created_at);
+    CREATE INDEX IF NOT EXISTS runner_runs_active ON runner_runs(card_id, status);
     ''')
 
 
