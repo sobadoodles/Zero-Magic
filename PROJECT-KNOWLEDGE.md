@@ -125,6 +125,7 @@ Transactional **SQLite snapshot** pattern:
 | `main.py` | App assembly, security middleware, static serving, `/health` |
 | `auth.py` | Owner setup, login/logout, scrypt passwords, hashed 30-day session cookies, hashed one-use 48h invitations, persistent login throttling |
 | `team.py` | People CRUD (incl. `avatar_color` for generated avatars) + `PATCH /cards/{id}/assignee` (human-kind assignee) |
+| `team_boards.py` | Team boards: create, join (code), owner approve/reject, rotate code, remove member; audit log; default board on first access |
 | `cards.py` | Card CRUD, stage machine, prerequisite Building guard, comments (server-controlled author), cascade-safe delete |
 | `schemas.py` | `NonBlankText` (strip + must contain a *visible printable* char), Card/Comment models, `CardStage` enum |
 | `assistant.py` | Chat (discuss/plan/assign) + the acting agent (tools; reads run, writes stage); immutable proposals, confirm/cancel, receipts, context fingerprinting, prompt-injection defense |
@@ -215,6 +216,9 @@ Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
   **admin-only**; a member can edit **their own** profile (or admin edits anyone).
 - `has_login` flag derived from the `users` table. Invite flow surfaces a private
   `#invite=<token>` URL; owner can regenerate (old token revoked); 48h expiry, one use.
+- `GET /api/v1/stats` — read-only workspace KPIs (total cards, per-stage counts,
+  validation queue, completed count, per-person load + by-stage breakdown,
+  7-day comment count) used by the Team view. Backed by `app/stats.py`.
 
 ### 4.4 Authentication & accounts
 
@@ -752,6 +756,7 @@ no secrets committed, documented limitations.
 | Projects | ≤100, name ≤80 unique casefold, 8 colors, deletion preview 600s, exact-name confirm |
 | Accounts | 30-day sessions, 48h invites, 20 fails/15min per IP+username, passwords 12–128, usernames `[a-z0-9_.-]{3,40}` |
 | People | name ≤100, skills ≤30, responsibility ≤2000, avatar_color ∈ 8 palette names or "" |
+| Team boards | ≤10 boards per owner; join code = 128-bit base32 (shown once, stored as SHA-256); 20 join attempts per 15 min per user; code rotation invalidates the old hash |
 
 ---
 

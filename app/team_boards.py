@@ -1,0 +1,229 @@
+"""Team boards: one shared board per team, entered with a join code the owner approves.
+
+Phase P1 of docs/specs/boards.md: the board entity, membership, the join flow
+and an audit trail. Cards, people, projects and documents are not scoped to a
+board yet (P2-P3). Routes live under /api/v1/team-boards because /api/v1/boards
+already names the project-scoped document boards.
+
+A join code never grants access by itself. It creates a pending request that
+the board owner approves or rejects. The code is shown once, stored only as a
+SHA-256 digest, and is never written to the audit log.
+"""
+import base64
+import secrets
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from app import storage
+from app.auth import digest, require_user
+from app.schemas import NonBlankText
+
+router = APIRouter(prefix="/api/v1/team-boards", tags=["Team boards"],
+                   dependencies=[Depends(require_user)])
+MAX_BOARDS_PER_OWNER = 10
+JOIN_ATTEMPTS = 20
+JOIN_WINDOW_SECONDS = 900
+DEFAULT_BOARD_NAME = "Zero Magic"
+
+
+class BoardCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: NonBlankText = Field(max_length=80)
+
+
+class JoinInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=10, max_length=60)
+
+
+def new_join_code():
+    # 128 random bits, base32 (no ambiguous 0/1/8/9 issues), grouped for reading.
+    raw = base64.b32encode(secrets.token_bytes(16)).decode().rstrip("=")
+    return "-".join(raw[index:index + 4] for index in range(0, len(raw), 4))
+
+
+def normalize_code(code):
+    return "".join(character for character in code.upper() if character.isalnum())
+
+
+def audit(db, actor_id, action, board_id, subject=None):
+    db.execute("INSERT INTO audit_log(at, actor_user_id, action, board_id, subject) VALUES (?,?,?,?,?)",
+               (time.time(), actor_id, action, board_id, None if subject is None else str(subject)))
+
+
+def create_board_row(db, name, owner_id):
+    count = db.execute("SELECT count(*) FROM team_boards WHERE owner_user_id=?", (owner_id,)).fetchone()[0]
+    if count >= MAX_BOARDS_PER_OWNER:
+        raise HTTPException(409, f"Each owner can have at most {MAX_BOARDS_PER_OWNER} team boards.")
+    now = time.time()
+    code = new_join_code()
+    cursor = db.execute(
+        "INSERT INTO team_boards(name, owner_user_id, join_code_hash, join_code_rotated_at, created_at) VALUES (?,?,?,?,?)",
+        (name, owner_id, digest(normalize_code(code)), now, now))
+    board_id = cursor.lastrowid
+    db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)", (board_id, owner_id, "owner", "active", now, now))
+    audit(db, owner_id, "board.create", board_id)
+    return board_id, code
+
+
+def ensure_default_board(db):
+    """Existing databases predate team boards: the first owner gets the default
+    board, and every current account becomes an active member. Idempotent."""
+    if db.execute("SELECT 1 FROM team_boards LIMIT 1").fetchone():
+        return
+    owner = db.execute("SELECT id FROM users WHERE is_admin=1 ORDER BY id LIMIT 1").fetchone()
+    if owner is None:
+        return
+    board_id, _ = create_board_row(db, DEFAULT_BOARD_NAME, owner["id"])
+    now = time.time()
+    for user in db.execute("SELECT id FROM users WHERE id<>? ORDER BY id", (owner["id"],)).fetchall():
+        db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)", (board_id, user["id"], "member", "active", now, now))
+        audit(db, owner["id"], "board.migrate_member", board_id, user["id"])
+
+
+def membership(db, board_id, user):
+    """The caller's membership row. Non-members get 404 (boards cannot be probed);
+    a pending caller gets a clear 403 because they already hold the code."""
+    row = db.execute("SELECT b.id, b.name, b.owner_user_id, m.role, m.status FROM team_boards b "
+                     "JOIN board_members m ON m.board_id=b.id WHERE b.id=? AND m.user_id=?",
+                     (board_id, user["id"])).fetchone()
+    if row is None:
+        raise HTTPException(404, "Team board not found.")
+    if row["status"] != "active":
+        raise HTTPException(403, "Your request is waiting for the board owner's approval.")
+    return row
+
+
+def owner_of(db, board_id, user):
+    row = membership(db, board_id, user)
+    if row["owner_user_id"] != user["id"]:
+        raise HTTPException(403, "Only the board owner can do this.")
+    return row
+
+
+def board_view(row, user):
+    return {"id": row["id"], "name": row["name"], "role": row["role"], "status": row["status"],
+            "is_owner": row["owner_user_id"] == user["id"]}
+
+
+@router.get("")
+def list_boards(user=Depends(require_user)):
+    with storage.transaction() as db:
+        ensure_default_board(db)
+        rows = db.execute(
+            "SELECT b.id, b.name, b.owner_user_id, m.role, m.status FROM team_boards b "
+            "JOIN board_members m ON m.board_id=b.id WHERE m.user_id=? ORDER BY b.created_at, b.id",
+            (user["id"],)).fetchall()
+        return {"boards": [board_view(row, user) for row in rows]}
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_board(payload: BoardCreate, user=Depends(require_user)):
+    with storage.transaction() as db:
+        board_id, code = create_board_row(db, payload.name.strip(), user["id"])
+        row = db.execute("SELECT id, name, owner_user_id FROM team_boards WHERE id=?", (board_id,)).fetchone()
+        return {"board": board_view({**dict(row), "role": "owner", "status": "active"}, user),
+                "join_code": code, "join_code_note": "Shown once. Share it with teammates, then rotate it if it leaks."}
+
+
+@router.post("/join")
+def join_board(payload: JoinInput, user=Depends(require_user)):
+    # Attempts commit on their own connection so a rejected code still counts;
+    # inside the main transaction a 404 would roll the attempt back.
+    scope = f"join:{user['id']}"
+    with storage.lock, storage.connection() as db:
+        db.execute("DELETE FROM login_attempts WHERE scope=? AND attempted_at<?",
+                   (scope, time.time() - JOIN_WINDOW_SECONDS))
+        recent = db.execute("SELECT count(*) FROM login_attempts WHERE scope=?", (scope,)).fetchone()[0]
+        if recent >= JOIN_ATTEMPTS:
+            raise HTTPException(429, "Too many join attempts. Wait a few minutes and try again.")
+        db.execute("INSERT INTO login_attempts VALUES (?,?)", (scope, time.time()))
+    with storage.transaction() as db:
+        row = db.execute("SELECT id, name, owner_user_id FROM team_boards WHERE join_code_hash=?",
+                         (digest(normalize_code(payload.code)),)).fetchone()
+        if row is None:
+            raise HTTPException(404, "That code does not match a team board.")
+        existing = db.execute("SELECT status, role FROM board_members WHERE board_id=? AND user_id=?",
+                              (row["id"], user["id"])).fetchone()
+        if existing is not None:
+            return {"board": board_view({**dict(row), "role": existing["role"], "status": existing["status"]}, user),
+                    "message": "Already joined." if existing["status"] == "active" else "Your request is already waiting."}
+        now = time.time()
+        db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)", (row["id"], user["id"], "member", "pending", now, None))
+        audit(db, user["id"], "board.join_request", row["id"], user["id"])
+        return {"board": board_view({**dict(row), "role": "member", "status": "pending"}, user),
+                "message": "Request sent. The board owner will approve or reject it."}
+
+
+@router.get("/{board_id}/members")
+def list_members(board_id: int, user=Depends(require_user)):
+    with storage.transaction() as db:
+        board = membership(db, board_id, user)
+        is_owner = board["owner_user_id"] == user["id"]
+        rows = db.execute(
+            "SELECT m.user_id, m.role, m.status, u.username, u.person_id FROM board_members m "
+            "JOIN users u ON u.id=m.user_id WHERE m.board_id=? ORDER BY m.role, u.username",
+            (board_id,)).fetchall()
+        members = []
+        for row in rows:
+            if row["status"] != "active" and not is_owner:
+                continue
+            person = storage.people.get(row["person_id"], {})
+            members.append({"user_id": row["user_id"], "name": person.get("name", row["username"]),
+                            "username": row["username"], "role": row["role"], "status": row["status"]})
+        return {"board_id": board_id, "is_owner": is_owner, "members": members}
+
+
+def decide(board_id, target_user_id, user, approve):
+    with storage.transaction() as db:
+        owner_of(db, board_id, user)
+        row = db.execute("SELECT status FROM board_members WHERE board_id=? AND user_id=?",
+                         (board_id, target_user_id)).fetchone()
+        if row is None:
+            raise HTTPException(404, "No such join request.")
+        if row["status"] != "pending":
+            raise HTTPException(409, "This person is already a member.")
+        if approve:
+            db.execute("UPDATE board_members SET status='active', decided_at=? WHERE board_id=? AND user_id=?",
+                       (time.time(), board_id, target_user_id))
+            audit(db, user["id"], "board.approve", board_id, target_user_id)
+            return {"status": "active"}
+        db.execute("DELETE FROM board_members WHERE board_id=? AND user_id=?", (board_id, target_user_id))
+        audit(db, user["id"], "board.reject", board_id, target_user_id)
+        return {"status": "rejected"}
+
+
+@router.post("/{board_id}/requests/{target_user_id}/approve")
+def approve_request(board_id: int, target_user_id: int, user=Depends(require_user)):
+    return decide(board_id, target_user_id, user, approve=True)
+
+
+@router.post("/{board_id}/requests/{target_user_id}/reject")
+def reject_request(board_id: int, target_user_id: int, user=Depends(require_user)):
+    return decide(board_id, target_user_id, user, approve=False)
+
+
+@router.delete("/{board_id}/members/{target_user_id}")
+def remove_member(board_id: int, target_user_id: int, user=Depends(require_user)):
+    with storage.transaction() as db:
+        board = owner_of(db, board_id, user)
+        if target_user_id == board["owner_user_id"]:
+            raise HTTPException(422, "The board owner cannot be removed.")
+        cursor = db.execute("DELETE FROM board_members WHERE board_id=? AND user_id=?", (board_id, target_user_id))
+        if cursor.rowcount == 0:
+            raise HTTPException(404, "No such member.")
+        audit(db, user["id"], "board.remove_member", board_id, target_user_id)
+        return {"status": "removed"}
+
+
+@router.post("/{board_id}/join-code/rotate")
+def rotate_join_code(board_id: int, user=Depends(require_user)):
+    with storage.transaction() as db:
+        owner_of(db, board_id, user)
+        code = new_join_code()
+        db.execute("UPDATE team_boards SET join_code_hash=?, join_code_rotated_at=? WHERE id=?",
+                   (digest(normalize_code(code)), time.time(), board_id))
+        audit(db, user["id"], "board.rotate_code", board_id)
+        return {"join_code": code, "join_code_note": "Shown once. The previous code stops working now."}

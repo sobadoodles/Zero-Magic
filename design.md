@@ -173,7 +173,13 @@ without adding them here.
   "Awaiting human validation" and "Recent comments". Section headers may
   carry an `.attention-pill` count badge (pill, yellow, ink text — never
   the accent colour). Rows are buttons deep-linking: card rows open the
-  card dialog, preview rows open Plan with AI. The Me view doubles as any
+  card dialog, preview rows open Plan with AI. Card rows may carry a
+  trailing `.move-next` button (accent text, left hairline, 44px) applying
+  the single legal forward stage move through the same validated endpoint
+  drag uses — inline editing without leaving the dashboard. A
+  "Project files" block lists the documents and briefs of the person's
+  projects: a doc row opens the Documents dialog, a brief row deep-links
+  the Brief library to that record. The Me view doubles as any
   person's profile (`setView("me", personId)`); account-bound blocks
   (pending approvals) render only for self — the API cannot serve another
   account's list.
@@ -181,7 +187,12 @@ without adding them here.
   a `::before` tab notch and a `::after` ✕ turn it into a small window,
   the "opening" metaphor the environments launcher will inherit. Pure
   decoration (aria-hidden by being pseudo-elements); no new tokens.
-- **Team roster** (`.team-grid`) — responsive grid of `.person-tile`
+- **Workload strip** (`.workload` / `.workload-row`) — per-person KPI
+  rows used by the Team view: avatar + name left, stage-count pills
+  right (accent-soft on accent, 11px). `.kpi-strip` above it carries
+  the four headline numbers (Total / In Validation / Completed /
+  Comments this week); the validation KPI wears `.kpi-attention` when
+  non-zero. Both are read-only views over `GET /api/v1/stats`.
   buttons (avatar-lg + name + login state + per-stage load summary),
   min column 220px; tile click opens that person's profile view.
 
@@ -190,6 +201,11 @@ without adding them here.
 - Every interactive target ≥44px; `:focus-visible` 3px `--accent` outline,
   offset 3px. Do not remove without adding an alternative.
 - Motion is ≤.15s; only shadow/transform/border-color/opacity transition.
+  `prefers-reduced-motion: reduce` disables transitions, animations,
+  transforms and smooth scrolling outright.
+- Empty states (board column, dashboard block, team grid) carry the
+  reference kit's dashed-circle line-art via `::before` (28px dashed
+  `--muted` ring at 55% opacity) — no images, no new tokens.
 - Text that renders user content uses `textContent` or DOMPurify — the
   middleware laws in `docs/specs/review-checklist.md` apply to UI too.
 - Persian/Arabic correctness (RTL pass) is **open work** — tracked as BUG-5;
