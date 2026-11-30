@@ -32,6 +32,12 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 
 ## ⬜ Next (agreed queue, in order)
 
+- [ ] **Team & Me system** — spec `docs/specs/team-system.md` (30 Nov
+      decisions: team = board with hard isolation; Owner/Leader/Member;
+      Me gains inline approvals, inline reply, triage pin+priority).
+      Build order: 1) inline approvals + reply (no P2 needed) · 2) P2
+      scoping · 3) Leader role + join-approval UI · 4) `card_user_state`
+      triage · 5) P3/P4 board-scoped docs/dashboard.
 - [ ] **Per-team boards** — spec `docs/specs/boards.md` (25 Nov). Phases:
       P0 spec + migration fixture · P1 board + join code + owner approval
       (`1049544`, 10 tests) · P2 scope cards/comments/projects/people ·
