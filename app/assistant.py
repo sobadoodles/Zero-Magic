@@ -450,7 +450,11 @@ def list_pending_proposals(user=Depends(require_user)):
             if record.get("user_id") == user["id"]
             and record["status"] == "pending" and record["expires"] >= now]
     mine.sort(key=lambda record: record["expires"], reverse=True)
-    return {"proposals": [public_proposal(record) for record in mine[:25]]}
+    # conversation_id (= owner field) is included so a dashboard row can
+    # confirm or cancel with the SAME account-bound contract as the chat
+    # dialog; it is the caller's own data, and find_owned still re-checks.
+    return {"proposals": [{"conversation_id": record["owner"], **public_proposal(record)}
+                          for record in mine[:25]]}
 
 
 # --- acting agent: read tools run now, write tools preview -> confirm ----------------

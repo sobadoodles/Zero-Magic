@@ -400,6 +400,9 @@ def test_proposals_list_shows_only_pending_mine(monkeypatch):
     listed=client.get("/api/v1/assistant/proposals").json()["proposals"]
     assert [p["id"] for p in listed]==[proposal_id]
     assert listed[0]["status"]=="pending" and listed[0]["kind"]=="cards"
+    # The dashboard uses conversation_id from this listing to act inline;
+    # confirm/cancel contracts are unchanged and still re-check ownership.
+    assert listed[0]["conversation_id"]
     # An expired draft leaves the list even while its record still says pending
     # (the BUG-12 context: confirm() refuses it with 410; the feed must too).
     assistant.proposals[proposal_id]["expires"]=time.time()-1

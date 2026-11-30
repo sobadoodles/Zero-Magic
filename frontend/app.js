@@ -1346,9 +1346,20 @@ async function renderMe() {
   if (isSelf) {
     const waitRows = dashBlock("Awaiting your approval", pending.length ? `${pending.length} waiting` : null, main);
     if (!pending.length) waitRows.append(node("p","muted small","Nothing pending. Previews you request from Plan with AI appear here until they expire."));
-    else for (const p of pending) waitRows.append(dashRow(
-      `${KIND_LABELS[p.kind] || p.kind} · expires ${new Date(p.expires_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}`,
-      () => showDialog($("#assistant-dialog"), $("#assistant-open"))));
+    else for (const p of pending) {
+      const wrap = node("div","dash-row-wrap");
+      wrap.append(dashRow(
+        `${KIND_LABELS[p.kind] || p.kind} · expires ${new Date(p.expires_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}`,
+        () => showDialog($("#assistant-dialog"), $("#assistant-open"))));
+      const approve = button("Apply", "row-btn row-approve");
+      approve.setAttribute("aria-label", `Apply ${KIND_LABELS[p.kind] || p.kind} preview`);
+      approve.addEventListener("click", () => actOnProposal(p, true, approve));
+      const discard = button("Discard", "row-btn row-discard");
+      discard.setAttribute("aria-label", `Discard ${KIND_LABELS[p.kind] || p.kind} preview`);
+      discard.addEventListener("click", () => actOnProposal(p, false, discard));
+      wrap.append(approve, discard);
+      waitRows.append(wrap);
+    }
   }
   const boardRows = dashBlock(isSelf ? "My cards" : "Their cards", null, main);
   if (!mine.length) boardRows.append(node("p","muted small","Nothing assigned right now."));
@@ -1369,6 +1380,11 @@ async function renderMe() {
         wrap.append(move);
       }
       boardRows.append(wrap);
+      const reply = button("Reply", "move-next");
+      reply.title = `Reply to card #${c.id}`;
+      reply.setAttribute("aria-label", `Reply on ${c.title}`);
+      reply.addEventListener("click", event => { event.stopPropagation(); inlineReply(c, boardRows, wrap); });
+      wrap.append(reply);
     }
   }
   if (isSelf) {
@@ -1399,6 +1415,50 @@ async function openBriefWith(id, opener) {
   await openBrief(opener || $("#me-content"));
   const select = $("#brief-library");
   if ([...select.options].some(o => o.value === String(id))) { select.value = String(id); select.dispatchEvent(new Event("change")); }
+}
+async function actOnProposal(p, approve, control) {
+  control.disabled = true;
+  try {
+    const body = {conversation_id: p.conversation_id};
+    if (approve) body.approve = true;
+    const path = `/api/v1/assistant/proposals/${p.id}/${approve ? "confirm" : "cancel"}`;
+    const result = await api(path, json("POST", body));
+    notify("#message", result.message || (approve ? "Preview applied." : "Preview discarded."));
+    renderMe();
+  } catch (e) {
+    control.disabled = false;
+    notify("#message", e.message, true);
+    // Expired or already acted on: the row is stale by definition.
+    if (/expired|no longer pending/i.test(e.message)) renderMe();
+  }
+}
+function inlineReply(card, container, afterWrap) {
+  const open = container.querySelector("[data-reply-for]");
+  if (open && open.dataset.replyFor === String(card.id)) { open.remove(); return; }
+  if (open) open.remove();
+  const form = node("form","inline-reply");
+  form.dataset.replyFor = String(card.id);
+  const input = document.createElement("textarea");
+  input.rows = 2; input.required = true;
+  input.placeholder = `Reply on “${card.title}”…`;
+  input.setAttribute("aria-label", `Reply on card ${card.id}`);
+  const actions = node("div","inline-reply-actions");
+  const send = button("Comment","button-primary"); send.type = "submit";
+  const cancel = button("Cancel"); cancel.type = "button";
+  cancel.addEventListener("click", () => form.remove());
+  actions.append(send, cancel);
+  form.append(input, actions);
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    send.disabled = true;
+    api(`/api/v1/cards/${card.id}/comments`, json("POST", {text}))
+      .then(() => { notify("#message", "Comment added."); renderMe(); })
+      .catch(e => { send.disabled = false; notify("#message", e.message, true); });
+  });
+  afterWrap.after(form);
+  input.focus();
 }
 async function renderTeam() {
   const grid = $("#team-content");

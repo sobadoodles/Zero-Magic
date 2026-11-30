@@ -3,7 +3,9 @@
 These are NOT part of the default pytest suite (the suite must stay
 zero-network). Files are named check_*.py so collection skips them.
 
-Run: start the app on port 8130 with a throwaway DB, then
+Run: start the app on the port the check expects with a throwaway DB
+      (check_login_no_js_errors.py -> 8130, check_me_inline_actions.py -> 8131), then
     .\.venv\Scripts\python.exe tests\browser\check_login_no_js_errors.py
+    .\.venv\Scripts\python.exe tests\browser\check_me_inline_actions.py
 
 Playwright is a dev tool only - it is NOT in requirements.txt.

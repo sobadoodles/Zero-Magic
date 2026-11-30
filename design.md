@@ -183,6 +183,13 @@ without adding them here.
   person's profile (`setView("me", personId)`); account-bound blocks
   (pending approvals) render only for self — the API cannot serve another
   account's list.
+- **Inline proposal actions** (`.row-btn` on approval rows) — Apply
+  (accent) and Discard (muted) live on each "Awaiting your approval" row
+  and call the same confirm/cancel contracts as the chat dialog, with the
+  conversation id from `GET /assistant/proposals`. Expired rows refresh
+  themselves instead of leaving a dead button. `.inline-reply` opens
+  under a card row: one textarea, "Comment"/"Cancel", posts through
+  `POST /cards/{id}/comments`; server still owns the author identity.
 - **Auth card** — the sign-in panel borrows the `77abb87c` window doodle:
   a `::before` tab notch and a `::after` ✕ turn it into a small window,
   the "opening" metaphor the environments launcher will inherit. Pure

@@ -191,6 +191,15 @@ dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);bor
 .dash-row-wrap:hover .move-next,.move-next:focus-visible{opacity:1;color:var(--accent)}
 @media(hover:none){.move-next{opacity:1;color:var(--accent)}}
 .move-next:hover{background:var(--accent-soft)}
+/* Inline proposal actions and replies (docs/specs/team-system.md step 1). */
+.row-btn{flex-shrink:0;min-height:44px;border:0;border-inline-start:1px solid var(--line);border-radius:0;background:transparent;font-size:12px;font-weight:600;padding:0 12px;cursor:pointer}
+.row-approve{color:var(--accent)}
+.row-discard{color:var(--muted)}
+.row-btn:hover{background:var(--accent-soft)}
+.row-btn:disabled{opacity:.5;cursor:wait}
+.inline-reply{padding:var(--space-3) var(--space-2);border-top:1px solid var(--line);background:var(--bg)}
+.inline-reply textarea{min-height:64px}
+.inline-reply-actions{display:flex;gap:var(--space-2);justify-content:flex-end;margin-top:var(--space-2)}
 .move-next:disabled{opacity:.5;cursor:wait}
 /* Empty states: the reference kit's dashed-circle line-art, token-only. */
 .column-empty::before,.dash-rows>.muted::before,.team-grid>p.muted::before{content:"";display:block;width:28px;height:28px;border:1.5px dashed var(--muted);border-radius:50%;margin:0 auto var(--space-2);opacity:.55}
