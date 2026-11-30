@@ -105,6 +105,11 @@ dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);bor
 .app-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);flex-wrap:wrap;margin-bottom:var(--space-6);padding-bottom:var(--space-4);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px}
 .brand-mark{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--accent);color:var(--accent-contrast);font-size:15px}
+.nav-open{margin:0 0 var(--space-4)}
+.workspace.nav-collapsed{grid-template-columns:1fr}
+.workspace.nav-collapsed .side-nav{display:none}
+button.brand-mark{border:0;cursor:pointer;min-height:0;padding:0}
+button.brand-mark:hover{filter:brightness(.94)}
 .brand-name{font-size:18px;font-weight:700;letter-spacing:-.01em}
 .board-card .project-label{margin:0 0 6px;min-height:0;padding:3px 10px}
 .board-card .card-title{padding:2px 4px;margin:0;font-size:15px;line-height:1.35}
@@ -224,7 +229,8 @@ dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);bor
 .state-error{background:var(--panel);border:1px solid var(--error);border-radius:var(--r);padding:var(--space-5);display:grid;gap:var(--space-3);justify-items:start}
 .state-error p{margin:0;color:var(--error);font-size:14px}
 @media(prefers-reduced-motion:reduce){.skeleton-line{animation:none}}
-:root[dir="rtl"] .workspace{grid-template-columns:1fr 230px}
+/* RTL needs no grid override — columns flip automatically: the 230px
+   sidebar track lands on the RIGHT with plain `230px 1fr`. */
 :root[dir="rtl"] .side-nav{border-right:0;border-inline-start:1px solid var(--line)}
 :root[dir="rtl"] .nav-view,:root[dir="rtl"] .nav-item,:root[dir="rtl"] .account-button{text-align:right}
 :root[dir="rtl"] #people-count{float:left}

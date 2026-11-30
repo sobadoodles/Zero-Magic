@@ -61,6 +61,19 @@ for (const b of document.querySelectorAll("[data-dir]"))
   b.addEventListener("click", () => setDirection(b.dataset.dir));
 try { const saved = localStorage.getItem("zm-dir"); if (saved === "rtl" || saved === "ltr") setDirection(saved); } catch (e) {}
 setDirection(document.documentElement.dir || "ltr");
+// The star collapses the sidebar to nothing and back; state survives reloads.
+function setNavCollapsed(collapsed) {
+  $("#workspace").classList.toggle("nav-collapsed", collapsed);
+  $("#nav-open").hidden = !collapsed;
+  $("#nav-collapse").setAttribute("aria-expanded", collapsed ? "false" : "true");
+  try { localStorage.setItem("zm-nav", collapsed ? "1" : ""); } catch (e) {}
+}
+$("#nav-collapse").addEventListener("click", () => setNavCollapsed(true));
+$("#nav-open").addEventListener("click", () => {
+  setNavCollapsed(false);
+  const first = $(".nav-view"); if (first) first.focus();
+});
+try { if (localStorage.getItem("zm-nav") === "1") setNavCollapsed(true); } catch (e) {}
 // User-provided text is laid out in its own direction without flipping the UI.
 function notify(target, text = "", error = false) {
   const el = typeof target === "string" ? $(target) : target;

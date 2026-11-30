@@ -163,7 +163,11 @@ without adding them here.
   app-chrome exception to the 44px floor (theme-toggle precedent); the
   floor governs page content. **Top-of-sidebar slot above WORKSPACE is
   reserved for the environments switcher (v2).** Collapses to a horizontal
-  row ≤760px.
+  Below 760px the rail collapses to a horizontal row. The ✦ badge is the
+  collapse control: clicking it hides the sidebar entirely and a matching
+  ✦ reopen button appears at the top of the content column (state persists
+  in localStorage; both buttons carry aria-expanded/labels, focus returns
+  to Board on reopen).
 - **Dashboard** (`.dash`) — LeaseFlow-derived composition. Full-width top
   band (`.dash-top`): profile head, responsibility, skill chips, then the
   **KPI strip** (`.kpi-strip` / `.kpi`: 24px tabular number + 12px label;

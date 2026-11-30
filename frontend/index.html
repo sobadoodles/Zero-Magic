@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Zero Magic — Board</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2026-11-30-4">
+  <link rel="stylesheet" href="/static/styles.css?v=2026-12-01-1">
   <script defer src="/static/vendor/marked.umd.js"></script>
   <script defer src="/static/vendor/purify.min.js"></script>
-  <script defer src="/static/app.js?v=2026-11-30-4"></script>
+  <script defer src="/static/app.js?v=2026-12-01-1"></script>
 </head>
 <body>
 <section id="auth-screen" class="auth-screen" aria-labelledby="auth-heading" hidden>
@@ -19,7 +19,7 @@
 </section>
 <div class="workspace" id="workspace" hidden>
   <aside class="side-nav">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span><span class="brand-name">Zero Magic</span></div>
+    <div class="brand"><button type="button" class="brand-mark" id="nav-collapse" aria-label="Collapse navigation" aria-expanded="true">✦</button><span class="brand-name">Zero Magic</span></div>
     <p class="nav-heading">Workspace</p>
     <div class="nav-views">
       <button type="button" class="nav-view" data-view="board" aria-current="page">Board</button>
@@ -41,6 +41,7 @@
     </div>
   </aside>
   <div class="app-main">
+  <button type="button" id="nav-open" class="brand-mark nav-open" aria-label="Open navigation" hidden>✦</button>
   <main>
     <p id="message" class="feedback" role="status" aria-live="polite"></p>
     <div id="view-board">
