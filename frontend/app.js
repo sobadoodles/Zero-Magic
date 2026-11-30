@@ -1357,7 +1357,7 @@ async function renderMe() {
       wrap.append(dashRow(`${stage} · ${c.title}`, () => openCard(c.id)));
       const next = (MOVES[stage] || [])[0];
       if (next) {
-        const move = button("→ " + next, "move-next");
+        const move = button(`Move to ${next}`, "move-next");
         move.title = `Move card #${c.id} to ${next}`;
         move.setAttribute("aria-label", `Move ${c.title} to ${next}`);
         move.addEventListener("click", event => {

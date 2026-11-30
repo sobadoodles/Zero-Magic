@@ -175,7 +175,10 @@ dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);bor
 .attention-pill{flex-shrink:0;background:var(--attention);color:var(--attention-ink);border-radius:var(--r-pill);padding:2px 10px;font-size:12px;font-weight:700}
 @media(min-width:1080px){.dash{grid-template-columns:minmax(0,3fr) minmax(280px,2fr)}.dash-top{grid-column:1/-1}}
 .dash-block{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:var(--space-4) var(--space-5);box-shadow:var(--shadow-sm)}
+.dash-col>.dash-block{box-shadow:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:var(--space-4) 0}
+.dash-col>.dash-block:first-child{border-top:0}
 .dash-block h3{font-size:15px;margin:0 0 var(--space-2)}
+.dash-col>.dash-block h3{font-size:14px;color:var(--muted)}
 .dash-rows{display:grid;gap:0}
 .dash-row{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;font-weight:400;font-size:14px;padding:var(--space-3) var(--space-2);overflow-wrap:anywhere}
 .dash-rows .dash-row:first-child{border-top:0}
@@ -184,7 +187,9 @@ dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);bor
 .dash-row-wrap{display:flex;align-items:stretch;gap:0;border-top:1px solid var(--line)}
 .dash-row-wrap:first-child{border-top:0}
 .dash-row-wrap .dash-row{flex:1;border-top:0}
-.move-next{flex-shrink:0;min-height:44px;border:0;border-left:1px solid var(--line);border-radius:0;background:transparent;color:var(--accent);font-size:12px;font-weight:700;padding:0 12px}
+.move-next{flex-shrink:0;min-height:44px;border:0;border-inline-start:1px solid var(--line);border-radius:0;background:transparent;color:var(--muted);font-size:12px;font-weight:600;padding:0 12px;opacity:0;transition:opacity .15s}
+.dash-row-wrap:hover .move-next,.move-next:focus-visible{opacity:1;color:var(--accent)}
+@media(hover:none){.move-next{opacity:1;color:var(--accent)}}
 .move-next:hover{background:var(--accent-soft)}
 .move-next:disabled{opacity:.5;cursor:wait}
 /* Empty states: the reference kit's dashed-circle line-art, token-only. */
