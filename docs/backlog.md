@@ -32,6 +32,9 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 
 ## ⬜ Next (agreed queue, in order)
 
+- [x] **Team & Me system step 1** — inline approvals + inline reply shipped
+      `ac782c9` (browser-verified via tests/browser/check_me_inline_actions.py).
+      Also fixed the initials() regression the mentor screenshotted (`570f5eb`).
 - [ ] **Team & Me system** — spec `docs/specs/team-system.md` (30 Nov
       decisions: team = board with hard isolation; Owner/Leader/Member;
       Me gains inline approvals, inline reply, triage pin+priority).
