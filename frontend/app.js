@@ -31,6 +31,37 @@ function node(tag, className, text) {
 function button(text, className = "button-quiet") {
   const el = node("button", className, text); el.type = "button"; return el;
 }
+// Four states every screen has (design.md / week 5 deck): data, empty, loading, error.
+// Callers replace the container with whichever state applies.
+function stateView(el, kind, message, retry) {
+  el.replaceChildren();
+  if (kind === "empty") {
+    el.append(node("p","state-empty", message || "Nothing here yet."));
+  } else if (kind === "loading") {
+    const box = node("div","state-loading");
+    box.setAttribute("role","status"); box.setAttribute("aria-live","polite");
+    box.append(node("span","skeleton-line"),node("span","skeleton-line short"),node("span","muted small", message || "Loading…"));
+    el.append(box);
+  } else if (kind === "error") {
+    const box = node("div","state-error");
+    box.setAttribute("role","alert");
+    box.append(node("p","", message || "Something went wrong."));
+    if (retry) { const b = button("Try again","button-quiet"); b.addEventListener("click", retry); box.append(b); }
+    el.append(box);
+  }
+  return el;
+}
+function setDirection(dir) {
+  const root = document.documentElement;
+  root.dir = dir;
+  for (const b of document.querySelectorAll("[data-dir]")) b.setAttribute("aria-pressed", b.dataset.dir === dir ? "true" : "false");
+  try { localStorage.setItem("zm-dir", dir); } catch (e) {}
+}
+for (const b of document.querySelectorAll("[data-dir]"))
+  b.addEventListener("click", () => setDirection(b.dataset.dir));
+try { const saved = localStorage.getItem("zm-dir"); if (saved === "rtl" || saved === "ltr") setDirection(saved); } catch (e) {}
+setDirection(document.documentElement.dir || "ltr");
+// User-provided text is laid out in its own direction without flipping the UI.
 function notify(target, text = "", error = false) {
   const el = typeof target === "string" ? $(target) : target;
   el.textContent = text; el.classList.toggle("error", error);
@@ -93,7 +124,11 @@ for (const dialog of document.querySelectorAll("dialog")) {
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeDialog(dialog);
   });
 }
-function initials(name) { return name.split(/\s+/).slice(0,2).map(s => s[0]).join("").toUpperCase(); }
+function kpiNode(n, label, attention) {
+  const kpi = node("div","kpi" + (attention ? " kpi-attention" : ""));
+  kpi.append(node("b","",String(n)), node("span","",label));
+  return kpi;
+}
 // Generated-avatar policy (design.md): initials + at most one palette tint.
 const PALETTE = ["indigo","blue","teal","green","amber","orange","pink","purple"];
 function personById(id) { return state.people.find(p => p.id === id) || null; }
@@ -1259,12 +1294,13 @@ function dashKpis(items) {
 }
 async function renderMe() {
   const box = $("#me-content");
-  box.replaceChildren(node("p","muted","Loading your dashboard…"));
-  await Promise.all([loadBoard(), loadPeople()]);
+  stateView(box, "loading", "Loading your dashboard…");
+  try { await Promise.all([loadBoard(), loadPeople()]); }
+  catch (e) { stateView(box, "error", "Could not load your dashboard: " + e.message, () => setView("me", state.profilePerson)); return; }
   const pid = state.profilePerson ?? state.user?.person_id;
   const person = personById(pid);
   box.replaceChildren();
-  if (!person) { box.append(node("p","muted","This account has no team profile yet.")); return; }
+  if (!person) { stateView(box, "empty", "This account has no team profile yet."); return; }
   const isSelf = state.user && person.id === state.user.person_id;
   // Parallel fetch of the two feeds; the previews endpoint is account-bound
   // and therefore asked only in self mode (others get an empty list locally).
@@ -1316,8 +1352,23 @@ async function renderMe() {
   const boardRows = dashBlock(isSelf ? "My cards" : "Their cards", null, main);
   if (!mine.length) boardRows.append(node("p","muted small","Nothing assigned right now."));
   else for (const stage of STAGES) {
-    for (const c of mine.filter(card => card.stage === stage))
-      boardRows.append(dashRow(`${stage} · ${c.title}`, () => openCard(c.id)));
+    for (const c of mine.filter(card => card.stage === stage)) {
+      const wrap = node("div","dash-row-wrap");
+      wrap.append(dashRow(`${stage} · ${c.title}`, () => openCard(c.id)));
+      const next = (MOVES[stage] || [])[0];
+      if (next) {
+        const move = button("→ " + next, "move-next");
+        move.title = `Move card #${c.id} to ${next}`;
+        move.setAttribute("aria-label", `Move ${c.title} to ${next}`);
+        move.addEventListener("click", event => {
+          event.stopPropagation();
+          move.disabled = true;
+          moveCardStage(c.id, next).then(() => renderMe()).catch(e => { move.disabled = false; notify("#message", e.message, true); });
+        });
+        wrap.append(move);
+      }
+      boardRows.append(wrap);
+    }
   }
   if (isSelf) {
     const valRows = dashBlock("Awaiting human validation", queue.length ? `${queue.length} queued` : null, rail);
@@ -1328,16 +1379,62 @@ async function renderMe() {
   if (!feed.comments.length) feedRows.append(node("p","muted small","No comments yet."));
   else for (const item of feed.comments)
     feedRows.append(dashRow(`On “${item.card_title}”: ${item.text}`, () => openCard(item.card_id), item.created_at));
+  const filesRows = dashBlock("Project files", null, rail);
+  const myProjects = [...new Set(mine.map(c => c.project_id).filter(Boolean))];
+  let docs = [], briefs = [];
+  if (myProjects.length) {
+    const got = await Promise.allSettled([api("/api/v1/knowledge"), api("/api/v1/prds")]);
+    if (got[0].status === "fulfilled") docs = got[0].value.documents || [];
+    if (got[1].status === "fulfilled") briefs = Array.isArray(got[1].value) ? got[1].value : [];
+  }
+  const docList = docs.filter(d => myProjects.includes(d.project_id));
+  const briefList = briefs.filter(b => myProjects.includes(b.project_id));
+  if (!myProjects.length) filesRows.append(node("p","muted small","No projects attached to these cards yet."));
+  else if (!docList.length && !briefList.length) filesRows.append(node("p","muted small","No documents or briefs on these projects yet."));
+  for (const d of docList) filesRows.append(dashRow("Doc · " + d.source_name, () => $("#knowledge-open").click()));
+  for (const b of briefList) filesRows.append(dashRow("Brief · " + b.title, event => openBriefWith(b.id, event.currentTarget)));
+}
+async function openBriefWith(id, opener) {
+  await openBrief(opener || $("#me-content"));
+  const select = $("#brief-library");
+  if ([...select.options].some(o => o.value === String(id))) { select.value = String(id); select.dispatchEvent(new Event("change")); }
 }
 async function renderTeam() {
   const grid = $("#team-content");
-  grid.replaceChildren(node("p","muted","Loading the team…"));
-  await Promise.all([loadBoard(), loadPeople()]);
+  stateView(grid, "loading", "Loading the team…");
+  try { await Promise.all([loadBoard(), loadPeople()]); }
+  catch (e) { stateView(grid, "error", "Could not load the team: " + e.message, () => setView("team")); return; }
   grid.replaceChildren();
   grid.append(node("h2","","The team."));
   const withLogin = state.people.filter(p => p.has_login).length;
   grid.append(node("p","team-sub","" + state.people.length + " people · " +
     withLogin + " with logins · click anyone for their dashboard"));
+  let stats = null;
+  try { stats = await api("/api/v1/stats"); } catch (e) { notify("#message", e.message, true); }
+  if (stats) {
+    const strip = node("div","kpi-strip");
+    strip.append(kpiNode(stats.total_cards, "Total cards"),
+      kpiNode(stats.validation_queue, "In Validation", stats.validation_queue > 0),
+      kpiNode(stats.completed, "Completed"),
+      kpiNode(stats.recent_comments_7d, "Comments this week"));
+    grid.append(strip);
+    if (stats.per_person.length) {
+      const table = node("div","workload");
+      table.append(node("h3","","Workload"));
+      for (const p of stats.per_person) {
+        const row = node("div","workload-row");
+        row.append(node("span","workload-who", p.name));
+        const pills = node("div","workload-pills");
+        for (const stage of STAGES) {
+          if (p.by_stage[stage]) pills.append(node("span","workload-pill", `${p.by_stage[stage]} ${stage}`));
+        }
+        if (!pills.children.length) pills.append(node("span","muted small","No open cards"));
+        row.append(pills);
+        table.append(row);
+      }
+      grid.append(table);
+    }
+  }
   for (const p of state.people) {
     const tile = button("", "person-tile");
     const load = stageCounts(state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(p.id)));
