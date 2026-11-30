@@ -16,7 +16,8 @@ PASS = "test-passphrase-12345"
 def clear_tables():
     with storage.lock, storage.connection() as db:
         for table in ("board_members", "team_boards", "audit_log", "login_attempts",
-                      "api_tokens", "sessions", "invitations", "users", "people", "counters"):
+                      "api_tokens", "sessions", "invitations", "card_events", "alerts", "comment_reads",
+                      "users", "people", "counters"):
             db.execute(f"DELETE FROM {table}")
     for records in (storage.cards, storage.people, storage.comments, storage.proposals):
         records.clear()
@@ -141,7 +142,7 @@ def test_rotating_the_code_revokes_the_old_one():
     assert newcomer.post("/api/v1/team-boards/join", json={"code": rotated.json()["join_code"]}).status_code == 200
 
 
-def test_owner_can_remove_a_member_but_not_the_owner():
+def test_owner_can_remove_a_member_and_orphans_alert_the_owner():
     owner = owner_client()
     board = create_board(owner)
     board_id = board["board"]["id"]
@@ -153,7 +154,22 @@ def test_owner_can_remove_a_member_but_not_the_owner():
     assert owner.delete(f"/api/v1/team-boards/{board_id}/members/{owner_id}").status_code == 422
     owner.post(f"/api/v1/team-boards/{board_id}/requests/{mina_id}/approve", json={})
     assert mina.delete(f"/api/v1/team-boards/{board_id}/members/{owner_id}").status_code == 403
-    assert owner.delete(f"/api/v1/team-boards/{board_id}/members/{mina_id}").json() == {"status": "removed"}
+    # Mina holds a card on THIS board.
+    mine = mina.post("/api/v1/cards", json={"title": "Mina duty", "goal": "G"}).json()
+    assert mine["board_id"] == board_id
+    mina_person = [p for p in owner.get("/api/v1/people").json() if p["name"] == "Mina Kargar"][0]["id"]
+    assert owner.patch(f"/api/v1/cards/{mine['id']}/assignee",
+                       json={"person_id": mina_person}).status_code == 200
+    removed = owner.delete(f"/api/v1/team-boards/{board_id}/members/{mina_id}").json()
+    assert removed["status"] == "removed" and removed["unassigned_cards"] == [mine["id"]]
+    # No silent handoff: the card is unassigned, and the owner is told.
+    assert owner.get(f"/api/v1/cards/{mine['id']}").json()["assignee"] is None
+    notes = owner.get("/api/v1/notifications").json()
+    alerts = [i for i in notes["items"] if i["kind"] == "member_removed"]
+    assert len(alerts) == 1 and "1 card(s)" in alerts[0]["text"]
+    assert owner.post("/api/v1/notifications/read", json={"alert_id": alerts[0]["alert_id"]}).status_code == 204
+    assert [i for i in owner.get("/api/v1/notifications").json()["items"]
+            if i["kind"] == "member_removed"] == []
     assert mina.get(f"/api/v1/team-boards/{board_id}/members").status_code == 404
 
 

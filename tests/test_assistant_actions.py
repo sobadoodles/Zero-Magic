@@ -20,6 +20,7 @@ def reset_workspace(monkeypatch):
     # conftest.py selects a temporary database before app imports.
     with storage.lock, storage.connection() as db:
         for table in (
+            "card_events", "alerts", "comment_reads",
             "board_members", "team_boards", "audit_log",
             "api_tokens", "sessions", "invitations", "users", "login_attempts",
             "prd_generation_requests", "prd_revisions", "prds", "model_calls",
@@ -286,10 +287,10 @@ def test_assignment_batch_rolls_back(monkeypatch):
     owner,response=preview(monkeypatch,"assign",[a["id"],b["id"]],data=data)
     original=team.assign_person
     n=0
-    def fail_second(*args):
+    def fail_second(*args, **kwargs):
         nonlocal n
         n+=1
-        result=original(*args)
+        result=original(*args, **kwargs)
         if n==2:raise RuntimeError("Injected failure")
         return result
     monkeypatch.setattr(team,"assign_person",fail_second)
