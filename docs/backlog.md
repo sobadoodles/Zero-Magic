@@ -50,6 +50,11 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 - [ ] **KPI deep metrics** — cycle time (Spec→Done), WIP age, validation-queue
       dwell. Needs a small `card_events` table (stage-change history); today
       only current stage is stored.
+- [x] **Four coding-agent skills** — `f4bbfa7`: webapp-testing + frontend-design
+      adapted from `anthropics/skills` (Apache 2.0); owasp-audit,
+      architecture-validation and database-design-validation written locally
+      from this repo's docs. Installed in `.opencode/skills/`, auto-discovered.
+      Still to prove: each catches a planted problem of its kind on the board.
 - [ ] **Cards gated by owner** (BUG-1/8 — your decision, still no code) +
       `docs/auth-model.md` flip from "by design" to gated.
 - [ ] Quick validation bugs: BUG-2 (card max_length), BUG-9/10 (invisible-char
