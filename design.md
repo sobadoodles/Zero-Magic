@@ -201,6 +201,11 @@ without adding them here.
 - Every interactive target ≥44px; `:focus-visible` 3px `--accent` outline,
   offset 3px. Do not remove without adding an alternative.
 - Motion is ≤.15s; only shadow/transform/border-color/opacity transition.
+  `prefers-reduced-motion: reduce` disables transitions, animations,
+  transforms and smooth scrolling outright.
+- Empty states (board column, dashboard block, team grid) carry the
+  reference kit's dashed-circle line-art via `::before` (28px dashed
+  `--muted` ring at 55% opacity) — no images, no new tokens.
 - Text that renders user content uses `textContent` or DOMPurify — the
   middleware laws in `docs/specs/review-checklist.md` apply to UI too.
 - Persian/Arabic correctness (RTL pass) is **open work** — tracked as BUG-5;
