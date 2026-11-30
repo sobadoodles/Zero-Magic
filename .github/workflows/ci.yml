@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master, main]
+  push:
+    branches: [master]
+
+# A leaked token is the whole ballgame — never echo secrets into logs.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pytest (offline, model calls mocked)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"          # keep in sync with the Dockerfile base image
+          cache: pip
+      - run: pip install -r requirements.txt
+      # Tests select a throwaway DB in conftest.py and mock the model — no network, no key.
+      - run: python -m pytest -q
+
+  security:
+    name: Security scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt bandit pip-audit
+      - name: bandit — Python static analysis
+        run: bandit -r app -ll
+      - name: pip-audit - dependency CVEs (recheck A06 - pinned is not the same as safe)
+        run: pip-audit -r requirements.txt
+        continue-on-error: true           # informational until the findings are triaged;
+                                          # flip to `--strict` and remove once clean.
+      - name: gitleaks — secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  frontend-contract:
+    name: Frontend contract guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # AGENTS.md rule: index.html cache-busts app.js/styles.css with a ?v= query. If a PR
+      # changes those assets but not index.html, browsers serve new markup with stale CSS/JS
+      # (the 25 Nov "it got worse" incident). Fail the PR unless the bust changed too.
+      - name: require ?v= bump when app.js / styles.css change
+        run: |
+          set -euo pipefail
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          if [ -z "$base" ]; then base="${{ github.sha }}^"; head="${{ github.sha }}"; fi
+          changed="$(git diff --name-only "${base}...${head}" 2>/dev/null || git diff --name-only "${base}" "${head}")"
+          echo "Changed files:"; echo "$changed"
+          if echo "$changed" | grep -qE '^frontend/(app\.js|styles\.css)$'; then
+            if ! echo "$changed" | grep -q '^frontend/index.html$'; then
+              echo "::error::frontend app.js/styles.css changed but frontend/index.html (?v= cache-buster) did not. Bump it in the same commit."
+              exit 1
+            fi
+          fi
+          echo "Frontend contract check passed."

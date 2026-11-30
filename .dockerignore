@@ -1,0 +1,30 @@
+# Keep secrets, local state, and non-build inputs out of the image context.
+.git
+.gitignore
+.env
+.env.*
+*.local
+
+# Local virtualenvs (the image installs from requirements.txt).
+.venv
+.venv-1
+.venv-2
+
+# Python build/test artifacts.
+__pycache__
+**/__pycache__
+*.pyc
+.pytest_cache
+
+# Live database + WAL sidecars must NEVER be baked in; data comes from the volume.
+data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Not needed at runtime.
+tests/
+docs/
+ui ux/
+*.md
+.opencode/
