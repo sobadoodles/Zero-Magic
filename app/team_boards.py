@@ -68,6 +68,35 @@ def create_board_row(db, name, owner_id):
     return board_id, code
 
 
+def board_for_write(user):
+    """P2 foundation: which board a write is stamped to. Until the UI can
+    switch boards, this is the caller's first active membership, or the
+    default board — created on demand so single-board installs (and every
+    test that never opened /team-boards) keep working unchanged.
+    Nesting storage.transaction() inside a route transaction is safe: the
+    same connection is reused (see app/storage.py)."""
+    with storage.transaction() as db:
+        ensure_default_board(db)
+        mine = db.execute(
+            "SELECT b.id FROM team_boards b JOIN board_members m ON m.board_id=b.id "
+            "WHERE m.user_id=? AND m.status='active' ORDER BY b.id LIMIT 1",
+            (user["id"],)).fetchone()
+        if mine:
+            return mine["id"]
+        return db.execute("SELECT id FROM team_boards ORDER BY id LIMIT 1").fetchone()["id"]
+
+
+def migrate_stamp_records():
+    """P2 migration, run at startup: default board for pre-tenancy databases
+    (idempotent) + board_id stamped on every scoped record that lacks one."""
+    with storage.transaction() as db:
+        ensure_default_board(db)
+        board_id = db.execute("SELECT id FROM team_boards ORDER BY id LIMIT 1").fetchone()["id"]
+        for records in (storage.cards, storage.comments, storage.projects):
+            for record in records.values():
+                record.setdefault("board_id", board_id)
+
+
 def ensure_default_board(db):
     """Existing databases predate team boards: the first owner gets the default
     board, and every current account becomes an active member. Idempotent."""

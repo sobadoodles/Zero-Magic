@@ -343,7 +343,7 @@ def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)
             for op in ops:
                 args = op["args"]
                 if op["tool"] == "create_card":
-                    new_card = cards.create_card(CardCreate.model_validate(args))
+                    new_card = cards.create_card(CardCreate.model_validate(args), user=user)
                     created += 1
                     affected.append(new_card)
                 elif op["tool"] == "move_card":
@@ -379,7 +379,7 @@ def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)
             before = deepcopy(storage.cards)
             try:
                 for item in inputs:
-                    created.append(cards.create_card(item))
+                    created.append(cards.create_card(item, user=user))
                 if prd_source:
                     resolved = {draft.key:card["id"] for draft,card in zip(plan.cards,created)}
                     passages_by_id = {p["id"]:p for p in record["data"].get("passages",[])}

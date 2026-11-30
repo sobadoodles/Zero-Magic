@@ -60,10 +60,11 @@ def list_projects():
 @router.post('',status_code=201)
 @storage.synchronized
 def create_project(payload:ProjectInput,user=Depends(require_user)):
+    from app.team_boards import board_for_write
     check_input(payload)
     if len(storage.projects)>=100:raise HTTPException(409,'This local workspace supports up to 100 projects.')
     ident=str(uuid4());now=datetime.now(timezone.utc).isoformat()
-    project={'id':ident,**payload.model_dump(),'owner_id':user['id'],'created_at':now,'updated_at':now}
+    project={'id':ident,**payload.model_dump(),'owner_id':user['id'],'board_id':board_for_write(user),'created_at':now,'updated_at':now}
     storage.projects[ident]=project
     return summary(project)
 

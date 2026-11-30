@@ -80,3 +80,4 @@ class CommentRead(BaseModel):
     author_id: int | None = None
     created_at: str | None = None
     user_id: int | None = None
+    board_id: int | None = None

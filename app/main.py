@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from contextlib import asynccontextmanager
 
 from app.auth import COOKIE, router as auth_router
 from app.team import router as team_router
@@ -17,9 +18,19 @@ from app.knowledge import router as knowledge_router
 from app.boards import router as boards_router
 from app.projects import router as projects_router
 from app.stats import router as stats_router
-from app.team_boards import router as team_boards_router
+from app.team_boards import migrate_stamp_records, router as team_boards_router
 
-app = FastAPI(title="Zero Magic API")
+
+@asynccontextmanager
+async def lifespan(application):
+    # P2 migration (docs/specs/boards.md): idempotent — creates the default
+    # board for pre-tenancy databases and stamps board_id onto records that
+    # lack one. Runs before the first request, after tables exist.
+    migrate_stamp_records()
+    yield
+
+
+app = FastAPI(title="Zero Magic API", lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=[
     host.strip() for host in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if host.strip()
 ])

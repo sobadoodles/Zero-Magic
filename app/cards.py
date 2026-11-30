@@ -25,8 +25,9 @@ def _stage_of(card_id):
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 @storage.synchronized
-def create_card(payload: CardCreate):
+def create_card(payload: CardCreate, user=Depends(require_user)):
     from app.projects import validate_project
+    from app.team_boards import board_for_write
     validate_project(payload.project_id)
     card_id = next(storage.card_ids)
 
@@ -36,6 +37,8 @@ def create_card(payload: CardCreate):
         "stage": "Spec",
         "assignee": None,
         "depends_on": [],
+        # P2 scoping: every record belongs to the writer's board.
+        "board_id": board_for_write(user),
     }
 
     storage.cards[card_id] = card
@@ -137,6 +140,8 @@ def add_comment(card_id: int, payload: CommentCreate, user=Depends(require_user)
         "author": team.people[user["person_id"]]["name"],
         "author_id": user["person_id"],
         "user_id": user["id"],
+        # P2: comments inherit their card's board - one fact, one place.
+        "board_id": storage.cards[card_id].get("board_id"),
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
 
