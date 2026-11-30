@@ -256,6 +256,20 @@ def _git(*args) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
+def _push_url(cfg: RunnerConfig) -> str:
+    """An ephemeral HTTPS push URL carrying the repo-scoped token (never written to config).
+
+    The runner pushes as the token's identity, not the operator's ambient credential, so a
+    revoked PAT stops the runner. The URL is passed per-invocation and never persisted.
+    """
+    return f"https://x-access-token:{cfg.token}@github.com/{cfg.repo}.git"
+
+
+def _scrub(text: str, cfg: RunnerConfig) -> str:
+    """Redact the token from any string before it is raised/stored (git errors can echo it)."""
+    return text.replace(cfg.token, "***") if cfg and cfg.token else text
+
+
 def prepare_workspace(card_id: int, cfg: RunnerConfig) -> Path:
     WORKTREES.mkdir(parents=True, exist_ok=True)
     wt_dir = WORKTREES / f"card-{card_id}"
@@ -265,6 +279,9 @@ def prepare_workspace(card_id: int, cfg: RunnerConfig) -> Path:
         _git("-C", str(ROOT), "worktree", "remove", "--force", str(wt_dir))
     # -B resets the branch from base, so a re-run after a partial failure starts clean.
     _git("-C", str(ROOT), "worktree", "add", str(wt_dir), "-B", branch, cfg.base)
+    # Attribute commits to the runner identity, not the operator's global git config.
+    _git("-C", str(wt_dir), "config", "user.name", os.getenv("RUNNER_GIT_NAME", "Zero Magic Runner"))
+    _git("-C", str(wt_dir), "config", "user.email", os.getenv("RUNNER_GIT_EMAIL", "runner@zeromagic.local"))
     return wt_dir
 
 
@@ -284,9 +301,9 @@ def commit_and_push(wt_dir: Path, card: dict, cfg: RunnerConfig) -> str:
         raise RunnerError("noop", "the agent produced no changes on the branch")
     head = _git("-C", str(wt_dir), "rev-parse", "HEAD").strip()
     try:
-        _git("-C", str(ROOT), "push", cfg.remote, f"card/{card['id']}")
+        _git("-C", str(ROOT), "push", _push_url(cfg), f"card/{card['id']}")
     except subprocess.CalledProcessError as exc:
-        raise RunnerError("push", f"git push failed: {exc.stderr.strip()}") from exc
+        raise RunnerError("push", _scrub(f"git push failed: {exc.stderr.strip()}", cfg)) from exc
     return head
 
 

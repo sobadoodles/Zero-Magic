@@ -3,6 +3,8 @@
 conftest selects a throwaway DB before app imports; card rows are passed directly to
 run_card so these tests exercise orchestration and the runner_runs table only.
 """
+import json
+import subprocess
 import time
 from pathlib import Path
 
@@ -202,20 +204,30 @@ def _p2_isolation():
         storage.comments.pop(key, None)
     runner._ensure_table()  # runner_runs is created lazily; make the DELETE below safe
     with storage.lock, storage.connection() as db:
+        db.execute("DELETE FROM card_events WHERE card_id IN (9149,9150,9151)")
         db.execute("DELETE FROM cards WHERE id IN (9149,9150,9151)")
-        db.execute("DELETE FROM people WHERE id=9149")
         # comments.card_id lives inside the JSON data column, not as a real column
         db.execute("DELETE FROM comments WHERE json_extract(data,'$.card_id') IN (9149,9150,9151)")
         db.execute("DELETE FROM runner_runs WHERE card_id IN (9149,9150,9151)")
+        db.execute("DELETE FROM users WHERE id=9149")      # before people (users -> people FK)
+        db.execute("DELETE FROM people WHERE id=9149")
 
 
 def _seed_ready_card(card_id=9149):
-    """Put a Ready card + agent person into the live in-memory state that the real
-    change_card_stage / add_comment route functions read and write. team.people aliases
-    the same dict object as storage.people, so one mutation is seen by both."""
-    storage.people[9149] = {"id": 9149, "name": "Runner Bot", "skills": []}
+    """Seed a Ready card + a REAL agent user (people + users rows). Production's
+    board_writeback runs add_comment, which records an activity into card_events (FK ->
+    users.id); without a users row the FK fails. Mirrors the live run, which used the
+    admin account id=1. storage.people is also needed for the comment author name."""
+    person = {"id": 9149, "name": "Runner Bot", "skills": []}
+    storage.people[9149] = person
     card = ready_card(card_id, stage="Ready")
     storage.cards[card_id] = card
+    with storage.lock, storage.connection() as db:
+        db.execute("INSERT OR IGNORE INTO people(id,data) VALUES (9149,?)",
+                   (json.dumps(person, ensure_ascii=False),))
+        db.execute(
+            "INSERT OR IGNORE INTO users(id,username,password_hash,person_id,is_admin,created_at) "
+            "VALUES (9149,'runner-bot','x',9149,1,0)")
     return card
 
 
@@ -243,6 +255,57 @@ def test_failed_run_never_touches_the_board(monkeypatch):
     assert row["status"] == "failed"
     assert storage.cards[9150]["stage"] == "Ready"            # not advanced
     assert len(storage.comments) == before                     # no comment written
+
+
+# --- P3: scoped-token push + agent git identity + token scrubbing ---------------
+
+def test_push_url_embeds_token_as_agent_identity():
+    assert runner._push_url(CFG) == f"https://x-access-token:{CFG.token}@github.com/{CFG.repo}.git"
+
+
+def test_prepare_workspace_sets_agent_git_identity(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(runner, "WORKTREES", tmp_path)
+    monkeypatch.setattr(runner, "_git", lambda *a: calls.append(list(a)) or "")
+    runner.prepare_workspace(424242, CFG)
+    flat = [" ".join(map(str, c)) for c in calls]
+    assert any("-B" in f and "card/424242" in f for f in flat)
+    assert any("config" in f and "user.name" in f for f in flat)
+    assert any("config" in f and "user.email" in f for f in flat)
+
+
+def test_commit_and_push_success_pushes_via_token_url(monkeypatch):
+    calls = []
+    def ok(*a):
+        calls.append(list(a))
+        if "rev-list" in a: return "1\n"
+        if "rev-parse" in a: return "deadbeef\n"
+        return ""
+    monkeypatch.setattr(runner, "_git", ok)
+    monkeypatch.setattr(runner, "_changed", lambda wt: 1)
+
+    head = runner.commit_and_push(Path("/tmp/wt"), {"id": 9, "title": "t"}, CFG)
+
+    assert head == "deadbeef"
+    pushes = [c for c in calls if "push" in c]
+    assert pushes and any(runner._push_url(CFG) in " ".join(c) for c in pushes)
+
+
+def test_commit_and_push_failure_scrubs_token_from_error(monkeypatch):
+    def boom(*a):
+        if "push" in a:
+            raise subprocess.CalledProcessError(128, ["git"], stderr=f"fatal: auth failed for {CFG.token}")
+        if "rev-list" in a: return "1\n"
+        if "rev-parse" in a: return "abc\n"
+        return ""
+    monkeypatch.setattr(runner, "_git", boom)
+    monkeypatch.setattr(runner, "_changed", lambda wt: 1)
+
+    with pytest.raises(runner.RunnerError) as err:
+        runner.commit_and_push(Path("/tmp/wt"), {"id": 7, "title": "t"}, CFG)
+
+    assert err.value.reason == "push"
+    assert CFG.token not in str(err.value) and "***" in str(err.value)
 
 
 def test_board_writeback_rejects_illegal_stage(monkeypatch):
