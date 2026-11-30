@@ -89,6 +89,20 @@ with connection() as db:
     CREATE TABLE IF NOT EXISTS audit_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, actor_user_id INTEGER,
       action TEXT NOT NULL, board_id INTEGER, subject TEXT);
+    CREATE TABLE IF NOT EXISTS alerts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
+      kind TEXT NOT NULL, text TEXT NOT NULL, card_ids TEXT NOT NULL DEFAULT '[]',
+      created_at REAL NOT NULL, read_at REAL);
+    CREATE INDEX IF NOT EXISTS alerts_user_unread ON alerts(user_id, read_at);
+    CREATE TABLE IF NOT EXISTS comment_reads (
+      user_id INTEGER NOT NULL REFERENCES users(id), card_id INTEGER NOT NULL,
+      read_at REAL NOT NULL, PRIMARY KEY(user_id, card_id));
+    CREATE TABLE IF NOT EXISTS card_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, board_id INTEGER, card_id INTEGER NOT NULL,
+      project_id TEXT, kind TEXT NOT NULL, actor_user_id INTEGER REFERENCES users(id),
+      actor_name TEXT NOT NULL, text TEXT NOT NULL, created_at REAL NOT NULL);
+    CREATE INDEX IF NOT EXISTS card_events_project ON card_events(project_id, created_at);
+    CREATE INDEX IF NOT EXISTS card_events_card ON card_events(card_id, created_at);
     ''')
 
 

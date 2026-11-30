@@ -33,7 +33,7 @@ PASSWORD = "test-passphrase-12345"
 @pytest.fixture(autouse=True)
 def reset():
     with storage.lock, storage.connection() as db:
-        for table in ("board_members", "team_boards", "audit_log", "api_tokens", "sessions", "invitations", "users",
+        for table in ("card_events", "alerts", "comment_reads", "board_members", "team_boards", "audit_log", "api_tokens", "sessions", "invitations", "users",
                       "login_attempts", "model_calls", "proposals", "comments", "cards",
                       "people", "counters"):
             db.execute(f"DELETE FROM {table}")
@@ -260,10 +260,10 @@ def test_bearer_cannot_list_the_full_set_but_can_read_its_own_metadata_via_me():
         assert "token_hash" not in row
 
 
-def test_member_cannot_mint_or_list_tokens():
-    """Members are signed-in non-admins. Mint/list/revoke all require admin,
-    on both paths (cookie and Bearer, but members have no token path since
-    minting is admin-only anyway)."""
+def test_members_manage_their_own_tokens_and_nothing_else():
+    """Self-service tokens (decided 1 Dec 2026): any signed-in account can
+    list/mint/revoke its OWN tokens via the cookie path; the Bearer path
+    stays refused; nobody can mint or see into another account."""
     client = owner()
     person = client.post("/api/v1/people",
                          json={"name": "Sara", "skills": ["CSS"]}).json()
@@ -272,11 +272,21 @@ def test_member_cannot_mint_or_list_tokens():
     member = TestClient(app)
     member.post("/api/v1/auth/accept-invite",
                 json={"username": "sara", "password": PASSWORD, "token": invitation["token"]})
-    r = member.get("/api/v1/auth/tokens")
-    assert r.status_code == 403
-    r = member.post("/api/v1/auth/tokens",
-                    json={"label": "attempt", "expires_in_days": 1})
-    assert r.status_code == 403
+    # Empty own list, then mint one through the cookie path.
+    assert member.get("/api/v1/auth/tokens").json() == {"tokens": []}
+    minted = member.post("/api/v1/auth/tokens",
+                         json={"label": "sara runner", "expires_in_days": 1})
+    assert minted.status_code == 201
+    token_id = minted.json()["id"]
+    listed = member.get("/api/v1/auth/tokens").json()["tokens"]
+    assert [t["id"] for t in listed] == [token_id] and "token" not in listed[0]
+    # Owner sees only the owner's tokens — no cross-account visibility.
+    owner_ids = [t["id"] for t in client.get("/api/v1/auth/tokens").json()["tokens"]]
+    assert token_id not in owner_ids
+    # Revoke own works; twice is 409; foreign id is 404.
+    assert member.delete(f"/api/v1/auth/tokens/{token_id}").status_code == 204
+    assert member.delete(f"/api/v1/auth/tokens/{token_id}").status_code == 409
+    assert member.delete("/api/v1/auth/tokens/999999").status_code == 404
 
 
 # -------------------------------------------------------------- Cap + one-shot

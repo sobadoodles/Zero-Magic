@@ -16,7 +16,7 @@ PASS = 'test-passphrase-12345'
 @pytest.fixture(autouse=True)
 def reset():
     with storage.lock, storage.connection() as db:
-        for table in ('board_members', 'team_boards', 'audit_log', 'api_tokens', 'sessions', 'invitations', 'users', 'login_attempts',
+        for table in ('card_events', 'alerts', 'comment_reads', 'board_members', 'team_boards', 'audit_log', 'api_tokens', 'sessions', 'invitations', 'users', 'login_attempts',
                       'prd_generation_requests', 'prd_revisions', 'prds', 'model_calls', 'proposals',
                       'comments', 'cards', 'people', 'counters', 'projects',
                       'doc_files', 'doc_chunks', 'doc_vectors'):

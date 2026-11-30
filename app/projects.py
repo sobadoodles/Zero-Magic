@@ -6,7 +6,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from app import storage
 from app.auth import require_user
@@ -178,3 +178,17 @@ def ask_project(project_id:UUID, payload:ProjectAskInput, user=Depends(require_u
     from app import knowledge
     return {'question':payload.question, 'project':{'id':ident,'name':storage.projects[ident]['name']},
             'mode':payload.mode, **knowledge.perform_ask(payload.question, ident, payload.mode, payload.limit)}
+
+
+@router.get('/{project_id}/activity')
+def project_activity(project_id:UUID, limit:int=Query(default=60, ge=1, le=200), user=Depends(require_user)):
+    """Append-only activity stream for one project: created / moved /
+    commented / assigned / unassigned, newest first. History begins the day
+    card_events shipped — earlier work is honestly absent, not reconstructed."""
+    ident = project_for(str(project_id))['id']
+    with storage.lock, storage.connection() as db:
+        rows = db.execute(
+            "SELECT id, card_id, kind, actor_user_id, actor_name, text, created_at FROM card_events "
+            "WHERE project_id=? ORDER BY created_at DESC, id DESC LIMIT ?", (ident, limit)).fetchall()
+    return {"project": {"id": ident, "name": storage.projects[ident]["name"]},
+            "events": [dict(row) for row in rows]}

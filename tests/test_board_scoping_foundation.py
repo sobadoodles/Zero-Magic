@@ -24,7 +24,7 @@ PASSWORD = "test-passphrase-12345"
 @pytest.fixture(autouse=True)
 def reset():
     with storage.lock, storage.connection() as db:
-        for table in ("board_members", "team_boards", "audit_log", "login_attempts",
+        for table in ("card_events", "alerts", "comment_reads", "board_members", "team_boards", "audit_log", "login_attempts",
                       "api_tokens", "sessions", "invitations", "users",
                       "prd_generation_requests", "prd_revisions", "prds",
                       "proposals", "comments", "cards", "people", "projects", "counters"):
@@ -100,7 +100,7 @@ def test_lifespan_boots_clean_on_a_fresh_database():
     # that plain TestClient construction silently skips — the gap that let
     # the empty-DB crash reach a live server.
     with storage.lock, storage.connection() as db:
-        for table in ("board_members", "team_boards", "audit_log", "users"):
+        for table in ("card_events", "alerts", "comment_reads", "board_members", "team_boards", "audit_log", "users"):
             db.execute(f"DELETE FROM {table}")
     storage.people.clear()
     with TestClient(app) as client:
@@ -114,7 +114,7 @@ def test_startup_migration_on_an_empty_database_does_not_crash():
     # exists, so ensure_default_board correctly creates nothing. This used
     # to raise TypeError (None["id"]) and block the very first boot.
     with storage.lock, storage.connection() as db:
-        for table in ("board_members", "team_boards", "audit_log", "users"):
+        for table in ("card_events", "alerts", "comment_reads", "board_members", "team_boards", "audit_log", "users"):
             db.execute(f"DELETE FROM {table}")
     storage.people.clear()
     team_boards.migrate_stamp_records()  # must not raise

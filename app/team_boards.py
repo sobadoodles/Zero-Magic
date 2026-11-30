@@ -10,6 +10,7 @@ the board owner approves or rejects. The code is shown once, stored only as a
 SHA-256 digest, and is never written to the audit log.
 """
 import base64
+import json
 import secrets
 import time
 
@@ -297,7 +298,26 @@ def remove_member(board_id: int, target_user_id: int, user=Depends(require_user)
         if cursor.rowcount == 0:
             raise HTTPException(404, "No such member.")
         audit(db, user["id"], "board.remove_member", board_id, target_user_id)
-        return {"status": "removed"}
+        # No silent handoffs (the human-decides law): their cards on this
+        # board become unassigned and the owner is alerted to reassign them.
+        target = db.execute("SELECT person_id, username FROM users WHERE id=?", (target_user_id,)).fetchone()
+        orphaned = []
+        if target:
+            for card in storage.cards.values():
+                if card.get("board_id") == board_id and card.get("assignee") \
+                        and str(card["assignee"].get("identifier")) == str(target["person_id"]):
+                    card["assignee"] = None
+                    orphaned.append(card["id"])
+                    from app.activities import record as log_record
+                    log_record(card, "unassigned", user["id"], user["name"],
+                               f"unassigned after {target['username']} was removed from this board")
+            if orphaned:
+                db.execute("INSERT INTO alerts(user_id, kind, text, card_ids, created_at) VALUES (?,?,?,?,?)",
+                           (user["id"], "member_removed",
+                            f"{target['username']} was removed from this board; "
+                            f"{len(orphaned)} card(s) they held need a new owner.",
+                            json.dumps(orphaned), time.time()))
+        return {"status": "removed", "unassigned_cards": orphaned}
 
 
 @router.post("/{board_id}/join-code/rotate")

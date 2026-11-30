@@ -19,6 +19,7 @@ from app.boards import router as boards_router
 from app.projects import router as projects_router
 from app.stats import router as stats_router
 from app.team_boards import migrate_stamp_records, router as team_boards_router
+from app.notifications import router as notifications_router
 
 
 @asynccontextmanager
@@ -79,6 +80,7 @@ app.include_router(boards_router)
 app.include_router(projects_router)
 app.include_router(stats_router)
 app.include_router(team_boards_router)
+app.include_router(notifications_router)
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 

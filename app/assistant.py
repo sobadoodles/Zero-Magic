@@ -348,7 +348,7 @@ def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)
                     affected.append(new_card)
                 elif op["tool"] == "move_card":
                     affected.append(cards.change_card_stage(
-                        args["card_id"], CardStageUpdate(stage=args["stage"])))
+                        args["card_id"], CardStageUpdate(stage=args["stage"]), user=user))
                 elif op["tool"] == "add_comment":
                     cards.add_comment(args["card_id"],
                                       CommentCreate.model_validate({"text": args["text"]}), user=user)
@@ -412,7 +412,7 @@ def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)
             updated = []
             try:
                 for item in plan.assignments:
-                    updated.append(team.assign_person(item.card_id, team.AssignmentInput(person_id=item.person_id)))
+                    updated.append(team.assign_person(item.card_id, team.AssignmentInput(person_id=item.person_id), user=user))
             except Exception:
                 for card_id, assignee in previous.items():
                     storage.cards[card_id]["assignee"] = assignee

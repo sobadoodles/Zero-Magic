@@ -253,7 +253,9 @@ def _token_row_view(row):
 
 
 @router.get("/tokens")
-def list_tokens(user=Depends(require_admin)):
+def list_tokens(user=Depends(require_user)):
+    """Own token metadata only (never the raw value); scoped by owner_id, so
+    every account sees exactly its own tokens (self-service rule decided 1 Dec)."""
     with storage.lock, storage.connection() as db:
         rows = db.execute(
             "SELECT id,label,created_at,expires_at,revoked_at,last_used_at FROM api_tokens "
@@ -262,7 +264,7 @@ def list_tokens(user=Depends(require_admin)):
 
 
 @router.post("/tokens", status_code=201)
-def mint_token(payload: TokenCreate, user=Depends(require_cookie_admin)):
+def mint_token(payload: TokenCreate, user=Depends(require_cookie_user)):
     label = payload.label.strip()
     if not label:
         raise HTTPException(422, "Token label cannot be blank.")
@@ -285,7 +287,7 @@ def mint_token(payload: TokenCreate, user=Depends(require_cookie_admin)):
 
 
 @router.delete("/tokens/{token_id}", status_code=204)
-def revoke_token(token_id: int, user=Depends(require_cookie_admin)):
+def revoke_token(token_id: int, user=Depends(require_cookie_user)):
     with storage.lock, storage.connection() as db:
         row = db.execute("SELECT id, revoked_at FROM api_tokens WHERE id=? AND owner_id=?",
                          (token_id, user["id"])).fetchone()
@@ -294,6 +296,53 @@ def revoke_token(token_id: int, user=Depends(require_cookie_admin)):
         if row["revoked_at"] is not None:
             raise HTTPException(409, "Token already revoked.")
         db.execute("UPDATE api_tokens SET revoked_at=? WHERE id=?", (time.time(), token_id))
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current: str = Field(min_length=12, max_length=128)
+    new: str = Field(min_length=12, max_length=128)
+
+
+@router.post("/change-password")
+def change_password(payload: PasswordChange, request: Request, response: Response,
+                    user=Depends(require_user)):
+    """Self-service password change. Verifies the current password, then
+    revokes every session and API token — keeping THIS browser session alive
+    when the caller arrived by cookie. A caller who arrived by Bearer token
+    ends up logged out by design: the stolen-token story is exactly what a
+    password change is supposed to break."""
+    with storage.lock, storage.connection() as db:
+        row = db.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
+        if not verify_password(payload.current, row["password_hash"]):
+            raise HTTPException(401, "That is not your current password.")
+        if payload.current == payload.new:
+            raise HTTPException(422, "The new password must differ from the current one.")
+        db.execute("UPDATE users SET password_hash=? WHERE id=?", (hash_password(payload.new), user["id"]))
+        current_cookie = request.cookies.get(COOKIE, "")
+        keep = digest(current_cookie) if current_cookie else None
+        rows = db.execute("SELECT token_hash FROM sessions WHERE user_id=?", (user["id"],)).fetchall()
+        stale = [r["token_hash"] for r in rows if r["token_hash"] != keep]
+        for h in stale:
+            db.execute("DELETE FROM sessions WHERE token_hash=?", (h,))
+        db.execute("UPDATE api_tokens SET revoked_at=? WHERE owner_id=? AND revoked_at IS NULL",
+                   (time.time(), user["id"]))
+    return {"status": "changed", "sessions_revoked": len(stale) + (0 if keep else 1),
+            "tokens_revoked": True}
+
+
+@router.post("/sign-out-others")
+def sign_out_others(request: Request, user=Depends(require_user)):
+    """End every OTHER browser session; this one keeps working. Bearer
+    callers have no browser session, so the count is simply 0."""
+    current = request.cookies.get(COOKIE, "")
+    keep = digest(current) if current else None
+    with storage.lock, storage.connection() as db:
+        rows = db.execute("SELECT token_hash FROM sessions WHERE user_id=?", (user["id"],)).fetchall()
+        stale = [r["token_hash"] for r in rows if r["token_hash"] != keep]
+        for h in stale:
+            db.execute("DELETE FROM sessions WHERE token_hash=?", (h,))
+    return {"sessions_revoked": len(stale)}
 
 
 @router.post("/invitation")

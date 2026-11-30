@@ -42,6 +42,9 @@ def create_card(payload: CardCreate, user=Depends(require_user)):
     }
 
     storage.cards[card_id] = card
+    from app.activities import record, actor_of
+    who_id, who = actor_of(user)
+    record(card, "created", who_id, who, "created this card")
     return card
 
 
@@ -146,6 +149,9 @@ def add_comment(card_id: int, payload: CommentCreate, user=Depends(require_user)
     }
 
     storage.comments[comment_id] = comment
+    from app.activities import record
+    record(storage.cards[card_id], "commented", user["id"], user["name"],
+                           "commented: " + payload.text.strip()[:90])
     return comment
 
 
@@ -169,7 +175,7 @@ def list_comments(card_id: int):
 
 @router.patch("/{card_id}/stage")
 @storage.synchronized
-def change_card_stage(card_id: int, payload: CardStageUpdate):
+def change_card_stage(card_id: int, payload: CardStageUpdate, user=Depends(require_user)):
     card = storage.cards.get(card_id)
 
     if card is None:
@@ -180,5 +186,9 @@ def change_card_stage(card_id: int, payload: CardStageUpdate):
     if refusal is not None:
         raise HTTPException(status_code=refusal[0], detail=refusal[1])
 
+    from app.activities import record, actor_of
+    previous_stage = card["stage"]
     card["stage"] = requested_stage
+    who_id, who = actor_of(user)
+    record(card, "moved", who_id, who, f"{previous_stage} → {requested_stage}")
     return card

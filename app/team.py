@@ -16,6 +16,12 @@ class PersonInput(BaseModel):
     name: NonBlankText = Field(max_length=100)
     skills: list[NonBlankText] = Field(default_factory=list, max_length=30)
     responsibility: str = Field(default="", max_length=2000)
+    # Profile fields (decided 1 Dec 2026): short title, one contact string
+    # teammates may see, a free-text status and an away switch. All optional.
+    job_title: str = Field(default="", max_length=60)
+    contact: str = Field(default="", max_length=120)
+    status: str = Field(default="", max_length=140)
+    away: bool = False
     # Generated-avatar policy: the person picks one of the eight palette
     # colors from design.md (empty = default accent ground). No image uploads.
     avatar_color: str = Field(default="", pattern="^(indigo|blue|teal|green|amber|orange|pink|purple)?$")
@@ -94,13 +100,16 @@ def person_comments(person_id: int, limit: int = Query(default=20, ge=1, le=50))
 
 @router.patch("/cards/{card_id}/assignee")
 @storage.synchronized
-def assign_person(card_id: int, payload: AssignmentInput):
+def assign_person(card_id: int, payload: AssignmentInput, user=Depends(require_user)):
     card = storage.cards.get(card_id)
     if card is None:
         raise HTTPException(status_code=404, detail="Card not found")
 
+    from app.activities import record, actor_of
     if payload.person_id is None:
         card["assignee"] = None
+        who_id, who = actor_of(user)
+        record(card, "unassigned", who_id, who, "unassigned")
     else:
         if payload.person_id not in people:
             raise HTTPException(status_code=404, detail="Person not found")
@@ -108,5 +117,8 @@ def assign_person(card_id: int, payload: AssignmentInput):
             "kind": "human",
             "identifier": str(payload.person_id),
         }
+        who_id, who = actor_of(user)
+        record(card, "assigned", who_id, who,
+               f"assigned to {people[payload.person_id]['name']}")
 
     return card
