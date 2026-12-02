@@ -141,7 +141,7 @@ Transactional **SQLite snapshot** pattern:
 | `knowledge.py` | **Document knowledge library**: stored reviewed passages in SQLite (`doc_files`/`doc_chunks` snapshots + `doc_vectors` table), save/replace with size caps + board (`project_id`/`status`) attachment, re-attach, keyword+optional-semantic retrieval with board scoping, lazy fastembed (single-flight), grounded `/ask`; all routes login-gated |
 | `document_qa.py` | **Strict grounded answering core** (shared by CLI + `/ask`): `[K#]` passage labelling, untrusted-data prompt, `GroundedAnswer` contract (cite-when-found / plain-statement-not-found), application-answered empty retrieval (no model call), citation→document/page/quote mapping |
 
-### 3.4 Complete API surface (55 operations, all `/api/v1/*` require login except auth)
+### 3.4 Complete API surface (78 operations, all `/api/v1/*` require login except auth)
 
 **Accounts** — `GET /auth/status` · `POST /auth/setup` · `POST /auth/login` ·
 `POST /auth/logout` · `GET /auth/me` · `POST /auth/invitations` (admin) ·
@@ -151,7 +151,7 @@ Transactional **SQLite snapshot** pattern:
 
 **Cards** — `POST/GET /cards` · `GET/PATCH/DELETE /cards/{id}` ·
 `PATCH /cards/{id}/stage` · `POST/GET /cards/{id}/comments` ·
-`PATCH /cards/{id}/assignee` *(People tag)*
+`PATCH /cards/{id}/dependencies` · `PATCH /cards/{id}/assignee` *(People tag)*
 
 **Assistant** — `POST /assistant/chat` · `POST /assistant/agent` ·
 `POST /assistant/proposals/{id}/confirm` ·
@@ -182,12 +182,15 @@ Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
   Checks→Building and Validation→Building rejection loops; **Done is terminal**; all other
   moves return 409. Stage changes only via the dedicated endpoint (`CardCreate`/`CardUpdate`
   forbid `stage`; extra fields are 422).
-- Card fields: `title`, `goal`, `acceptance_criteria[]`, `out_of_scope`, server-set `id`,
-  `stage="Spec"`, `assignee=null`, `depends_on[]`, optional `project_id`.
+- Card fields: `title`, `goal`, `acceptance_criteria[]`, `out_of_scope`, nullable
+  `due_date` (ISO `YYYY-MM-DD`, or a full ISO datetime; blank/null clears it; anything
+  unparseable is 422), server-set `id`, `stage="Spec"`, `assignee=null`, `depends_on[]`,
+  optional `project_id`.
 - All text fields must contain a **visible** character — zero-width `\u200b`/`\u200c` and
   whitespace-only values are rejected (anti-spoofing rule added in Week 4).
-- Inline editing everywhere (title/goal/criteria/out-of-scope) with Ctrl+Enter save,
-  Escape cancel, dirty-guard on refresh/dialog-close.
+- Inline editing everywhere (goal/criteria/out-of-scope use the explicit inline editor with
+  Ctrl+Enter save and Escape cancel). **Titles** use the zero-button editor: Enter saves,
+  Escape/blur reverts, empty or unchanged input issues no request.
 - `GET /cards` adds a computed `comment_count` without mutating stored data.
 - Assignment: `PATCH /cards/{id}/assignee` with `{"person_id": int|null}`; stored as
   `{"kind":"human","identifier":"<person_id>"}`; unknown person → 404; unassignment via
@@ -195,6 +198,10 @@ Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
 - **Prerequisite guard**: a card may enter `Ready` while unfinished prerequisites exist, but
   `Building` is blocked (409, listing `#id`s) until every `depends_on` card is `Done`. The
   guard lives server-side in `change_card_stage`, so UI/API/AI can't skip it.
+- **Dependency edits**: `PATCH /cards/{id}/dependencies` with `{"depends_on": [ids]}` sets
+  the whole list (used by the drawer's prerequisite map). Unknown ids 404, repeats/self-links
+  422, any cycle 409 — validated as a unit before the record changes, so the funnel cannot be
+  deadlocked. AI writes still go through the proposal/receipt path, not this route.
 - **Single-card delete**: removes card + its comments, purges related cached proposals, and
   (since `63e5db5`) **strips the deleted card from other cards' `depends_on` lists** rather
   than blocking the delete. Permanent — no trash/undo. (Note: older docs still describe the
@@ -202,7 +209,8 @@ Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
 
 ### 4.2 Comments / discussions
 
-- Board cards carry a compact 💬-badge with count; clicking opens a **thread dialog**.
+- Board cards carry a compact 💬-badge with count; clicking it opens the card's **unified
+  drawer** scrolled to the embedded live discussion (the old standalone thread dialog is gone).
 - Composer identity is **server-controlled**: author name/`author_id`/`user_id` come from
   the session; sending `author` or `author_id` in the payload is a 422 (spoof rejected).
 - Payload is now exactly `{"text": "..."}` (max 10,000 chars, trimmed).
@@ -393,13 +401,17 @@ Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
   layer is bridged into the live app — see **§4.13**. The CLIs still work standalone and
   `scripts/import_chunks.py` loads their `chunks.json`/`index.json` output into the library.
 
-### 4.12 Frontend (vanilla JS SPA, ~1010-line `app.js`)
+### 4.12 Frontend (vanilla JS SPA, ~2,600-line `app.js`)
 
-- Screens: auth (setup/login/invite via `#invite=` hash), workspace board (6 columns,
-  keyboard-accessible cards, avatar chips, comment badges, project color pills, filters,
-  refresh, per-column add), and 9 dialogs: create card, card details, people (+invite),
-  assistant chat, thread, account, brief editor, projects, project-deletion review,
-  **documents/knowledge**.
+- Screens: auth (setup/login/invite via `#invite=` hash) and the workspace board with a
+  **Kanban | Calendar** switch: six pastel stage columns with collapse strips, filter pills
+  (project / assignee / deadline) over sr-only native selects, a Jalali-aware month calendar,
+  keyboard-accessible cards, avatar chips, comment badges, project color pills, refresh,
+  per-column add. The card **drawer** (`#card-drawer`, right-anchored `min(980px,94vw)`)
+  combines the brief (inline title, passages, prerequisite map) with metadata and the
+  embedded live discussion, so there is no separate thread dialog. Remaining dialogs: create
+  card, people (+invite), assistant chat, account, brief editor, projects, project-deletion
+  review, **documents/knowledge**.
 - `api()` helper: `credentials:"same-origin"`, `cache:"no-store"`, 20s timeout (135s for
   chat/breakdown, 600s for the embed call), Pydantic error-array flattening, auto
   session-expiry handling, and an **authEpoch** guard against responses landing after logout.

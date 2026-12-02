@@ -1,3 +1,6 @@
+import json
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -27,9 +30,42 @@ class PersonInput(BaseModel):
     avatar_color: str = Field(default="", pattern="^(indigo|blue|teal|green|amber|orange|pink|purple)?$")
 
 
+class ScopedSkills(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skills: list[str] = Field(default_factory=list)
+    responsibility: str = ""
+
+
 class PersonRead(PersonInput):
     id: int
     has_login: bool = False
+    username: str = ""
+    workspace_role: str = "member"
+    account_status: str = "profile"
+    user_id: int | None = None
+    # Scoped overrides keyed "project:<id>" / "board:<id>". The global profile
+    # stays on this record; these maps let the UI show which scope carries a
+    # custom skill list without a second request per person.
+    scoped_skills: dict[str, ScopedSkills] = Field(default_factory=dict)
+
+
+def person_view(db, person, scoped=None):
+    """A person plus the account facts the directory needs. Handles are
+    workspace-visible (they are already printed on comments); account status
+    distinguishes an active login from a pending invitation and a profile-only
+    legacy record."""
+    row = db.execute("SELECT id, username, is_admin FROM users WHERE person_id=?",
+                     (person["id"],)).fetchone()
+    invited = db.execute(
+        "SELECT 1 FROM invitations WHERE person_id=? AND used=0 AND expires>?",
+        (person["id"], time.time())).fetchone() is not None
+    return {**person, "has_login": row is not None,
+            "user_id": row["id"] if row else None,
+            "username": row["username"] if row else "",
+            "workspace_role": "owner" if row and row["is_admin"] else "member",
+            "account_status": "active" if row else ("invited" if invited else "profile"),
+            "scoped_skills": scoped or {}}
 
 
 class AssignmentInput(BaseModel):
@@ -43,8 +79,15 @@ class AssignmentInput(BaseModel):
 @storage.synchronized
 def list_people():
     with storage.connection() as db:
-        linked = {row[0] for row in db.execute("SELECT person_id FROM users")}
-    return [{**person, "has_login": person["id"] in linked} for person in people.values()]
+        scoped = {}
+        for row in db.execute("SELECT user_id, scope, scope_id, skills, responsibility FROM member_profiles"):
+            scoped.setdefault(row["user_id"], {})[f'{row["scope"]}:{row["scope_id"]}'] = {
+                "skills": json.loads(row["skills"]), "responsibility": row["responsibility"]}
+        result = []
+        for person in people.values():
+            row = db.execute("SELECT id FROM users WHERE person_id=?", (person["id"],)).fetchone()
+            result.append(person_view(db, person, scoped.get(row["id"]) if row else None))
+        return result
 
 
 @router.post(
@@ -57,7 +100,8 @@ def add_person(payload: PersonInput, user=Depends(require_admin)):
     person_id = next(storage.person_ids)
     person = {"id": person_id, **payload.model_dump()}
     people[person_id] = person
-    return person
+    with storage.connection() as db:
+        return person_view(db, person)
 
 
 @router.put("/people/{person_id}", response_model=PersonRead)
@@ -70,8 +114,7 @@ def update_person(person_id: int, payload: PersonInput, user=Depends(require_use
     person = {"id": person_id, **payload.model_dump()}
     people[person_id] = person
     with storage.connection() as db:
-        has_login = db.execute("SELECT 1 FROM users WHERE person_id=?", (person_id,)).fetchone() is not None
-    return {**person, "has_login": has_login}
+        return person_view(db, person)
 
 
 @router.get("/people/{person_id}/comments")

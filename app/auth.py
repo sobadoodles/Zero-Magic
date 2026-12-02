@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import storage
+from app.schemas import NonBlankText
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Accounts"])
 COOKIE = "zero_magic_session"
@@ -38,6 +39,18 @@ class InviteInput(BaseModel):
     person_id: int = Field(ge=1, strict=True)
 
 
+class Register(Credentials):
+    """Self-serve sign-up. One call creates BOTH the person profile and the
+    member account (mirroring what an owner-invite + accept pair achieve), so a
+    registered teammate is immediately present in `/people` and the `@handle`
+    directory. Always `is_admin = 0` — registration can never mint an owner."""
+    name: NonBlankText = Field(max_length=100)
+    avatar_color: str = Field(default="", pattern="^(indigo|blue|teal|green|amber|orange|pink|purple)?$")
+    skills: list[NonBlankText] = Field(default_factory=list, max_length=30)
+    responsibility: str = Field(default="", max_length=2000)
+    join_code: str | None = Field(default=None, min_length=10, max_length=120)
+
+
 def normalized_username(value):
     value = value.strip().lower()
     if not re.fullmatch(r"[a-z0-9_.-]{3,40}", value):
@@ -47,6 +60,17 @@ def normalized_username(value):
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def normalize_code(code):
+    """Join codes are stored as a SHA-256 of the alphanumeric-only uppercase
+    form; mirror `app/team_boards.py` so a code pasted with spaces/dashes still
+    matches. Kept here (not imported) to avoid an auth↔team_boards cycle."""
+    return "".join(character for character in code.upper() if character.isalnum())
+
+
+REGISTER_WINDOW_SECONDS = 900
+REGISTER_IP_MAX = 20  # new accounts per IP per window — thwarts sign-up spam (A07)
 
 
 def hash_password(password):
@@ -372,3 +396,87 @@ def accept(payload: AcceptInvite, response: Response):
         db.execute("UPDATE invitations SET used=1 WHERE token_hash=?", (digest(payload.token),))
         issue_session(db,response,user_id)
         return user_read(db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone())
+
+
+@router.post("/register", status_code=201)
+def register(payload: Register, request: Request, response: Response):
+    """Self-serve sign-up: create a person profile + a `member` account in one
+    atomic call and issue the same session cookie `/login` uses. Never grants
+    admin. An optional valid `join_code` files a pending membership request."""
+    username = normalized_username(payload.username)
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    with storage.transaction() as db:
+        # A workspace needs an owner before public sign-up opens, so register
+        # can never race the single-owner claim (docs/auth-model.md §5.5).
+        if not db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
+            raise HTTPException(409, "Set up the workspace owner first, then teammates can create their own accounts.")
+        db.execute("DELETE FROM login_attempts WHERE attempted_at < ?", (now - REGISTER_WINDOW_SECONDS,))
+        if db.execute("SELECT count(*) FROM login_attempts WHERE scope=? AND attempted_at>?",
+                      ("reg-ip:" + ip, now - REGISTER_WINDOW_SECONDS)).fetchone()[0] >= REGISTER_IP_MAX:
+            raise HTTPException(429, "Too many new accounts from this device. Wait a few minutes.")
+        if db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+            raise HTTPException(409, "Username is already taken.")
+        # Resolve the optional join code BEFORE any write, so a bad code leaves
+        # no half-created account (the transaction rolls the whole thing back).
+        board = None
+        if payload.join_code is not None:
+            board = db.execute("SELECT id, name FROM team_boards WHERE join_code_hash=?",
+                               (digest(normalize_code(payload.join_code)),)).fetchone()
+            if not board:
+                raise HTTPException(409, "That join code is not valid or has expired.")
+        person_id = next(storage.person_ids)
+        storage.people[person_id] = {
+            "id": person_id, "name": payload.name.strip(),
+            "skills": [s.strip() for s in payload.skills if s.strip()],
+            "responsibility": payload.responsibility.strip(),
+            "job_title": "", "contact": "", "status": "", "away": False,
+            "avatar_color": payload.avatar_color,
+        }
+        storage.flush(db)  # persist the people row before the FK reference below
+        user_id = db.execute(
+            "INSERT INTO users(username,password_hash,person_id,is_admin,created_at) VALUES (?,?,?,?,?)",
+            (username, hash_password(payload.password), person_id, 0, now)).lastrowid
+        if board:
+            db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)",
+                       (board["id"], user_id, "member", "pending", now, None))
+        db.execute("INSERT INTO login_attempts VALUES (?,?)", ("reg-ip:" + ip, now))
+        issue_session(db, response, user_id)
+        user = user_read(db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone())
+        if board:
+            user["joined_board"] = {"name": board["name"], "status": "pending"}
+        return user
+
+
+@router.get("/check-username")
+def check_username(username: str):
+    """Public availability probe for the live sign-up check. Reveals whether a
+    handle is taken — an accepted enumeration trade-off for self-serve signup
+    on a localhost prototype; recorded in architecture.md A07/A01."""
+    value = username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9_.-]{3,40}", value):
+        return {"available": False, "normalized": None,
+                "reason": "Use 3–40 letters, numbers, dots, underscores, or hyphens."}
+    with storage.lock, storage.connection() as db:
+        taken = db.execute("SELECT 1 FROM users WHERE username=?", (value,)).fetchone()
+    return {"available": not taken, "normalized": value,
+            "reason": None if not taken else "Username is already taken."}
+
+
+@router.get("/directory")
+def directory(query: str = "", limit: int = 20, user=Depends(require_admin)):
+    """The global @username lookup the owner needs to add teammates by handle.
+    Admin-only so the roster is not disclosed to members or anonymous callers."""
+    needle = query.strip().lower()
+    cap = max(1, min(limit, 50))
+    with storage.lock, storage.connection() as db:
+        rows = db.execute("SELECT username, person_id FROM users WHERE is_admin=0 ORDER BY username").fetchall()
+    handles = []
+    for row in rows:
+        name = storage.people.get(row["person_id"], {}).get("name", "")
+        if needle and needle not in row["username"] and needle not in name.lower():
+            continue
+        handles.append({"username": row["username"], "name": name})
+        if len(handles) >= cap:
+            break
+    return {"handles": handles}

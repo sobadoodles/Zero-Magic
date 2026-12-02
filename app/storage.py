@@ -86,6 +86,14 @@ with connection() as db:
       board_id INTEGER NOT NULL REFERENCES team_boards(id), user_id INTEGER NOT NULL REFERENCES users(id),
       role TEXT NOT NULL, status TEXT NOT NULL, requested_at REAL NOT NULL, decided_at REAL,
       PRIMARY KEY(board_id, user_id));
+    -- Scoped skill overrides. The global profile stays on people (skills /
+    -- responsibility); a row here replaces those two fields for one team board
+    -- or one project only. Overrides are never copied into the global profile.
+    CREATE TABLE IF NOT EXISTS member_profiles (
+      scope TEXT NOT NULL, scope_id TEXT NOT NULL, user_id INTEGER NOT NULL REFERENCES users(id),
+      skills TEXT NOT NULL, responsibility TEXT NOT NULL,
+      updated_by INTEGER NOT NULL REFERENCES users(id), updated_at REAL NOT NULL,
+      PRIMARY KEY(scope, scope_id, user_id));
     CREATE TABLE IF NOT EXISTS audit_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, actor_user_id INTEGER,
       action TEXT NOT NULL, board_id INTEGER, subject TEXT);

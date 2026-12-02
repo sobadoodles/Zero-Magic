@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.auth import require_user
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from app import cards, storage, team
+from app import cards, member_profiles, storage, team
 from app.llm import ModelUnavailableError, ask_model, ask_model_tools
 from app.model_limit import reserve_model_call
 from app.schemas import CardCreate, CardStageUpdate, CommentCreate, NonBlankText
@@ -115,6 +115,10 @@ def snapshot():
     return {
         "cards": deepcopy(list(storage.cards.values())),
         "people": deepcopy(list(team.people.values())),
+        # Scoped skill overrides participate in the baseline fingerprint: if a
+        # teammate's project/team description changes mid-draft, the preview is
+        # stale and must be requested again.
+        "member_profiles": member_profiles.snapshot(),
     }
 
 
@@ -180,7 +184,17 @@ def chat(payload: ChatRequest, user=Depends(require_user)):
         invalidate_pending(payload.conversation_id, user_id)
 
     scoped_cards = [c for c in baseline["cards"] if (c["id"] in payload.target_card_ids if payload.mode=="assign" else c.get("project_id")==payload.project_id)]
-    context = json.dumps({**baseline,"cards":scoped_cards,"selected_project":storage.projects.get(payload.project_id)}, ensure_ascii=False)
+    # Skill precedence: a plan inside one project/team uses that scope's
+    # override first and falls back to the global profile. The model is told
+    # which description it saw through `skills_source` on every person.
+    scope, scope_id = member_profiles.scope_for_cards(
+        payload.project_id, scoped_cards if payload.mode == "assign" else [c for c in scoped_cards if c.get("project_id") == payload.project_id])
+    people_context = member_profiles.scoped_people(baseline["people"], scope, scope_id)
+    context_data = {k: v for k, v in baseline.items() if k != "member_profiles"}
+    context_data.update({"cards": scoped_cards, "people": people_context,
+                         "selected_project": storage.projects.get(payload.project_id),
+                         "skill_scope": ({"scope": scope, "scope_id": scope_id} if scope else None)})
+    context = json.dumps(context_data, ensure_ascii=False)
     if len(context) > 30000:
         raise HTTPException(413, "Workspace context is too large for this chat version.")
 
@@ -205,7 +219,9 @@ def chat(payload: ChatRequest, user=Depends(require_user)):
             return {"message": "Add people and their skills first. Then I can suggest assignments.", "model": "application", "proposal": None, "citations": []}
         instruction = (
             "Return ONLY a JSON object matching this schema. Suggest exactly one "
-            "assignment per target card, using current team skills and responsibilities. "
+            "assignment per target card, using the supplied scoped team skills and "
+            "responsibilities (a project/team override wins over the global profile; "
+            "`skills_source` says which one applies). "
             "Use only existing person IDs, or null if no suitable person is clear. "
             "Explain each choice briefly. Do not assign any other cards. Target card IDs: "
             + json.dumps(targets) + ". Schema: " + json.dumps(AssignmentPlan.model_json_schema())

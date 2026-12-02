@@ -1,5 +1,6 @@
 from typing import Annotated
-from pydantic import AfterValidator
+from datetime import datetime
+from pydantic import AfterValidator, field_validator
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -21,6 +22,22 @@ NonBlankText = Annotated[
 ]
 
 
+def normalize_due_date(value):
+    """Accept an ISO-8601 date or datetime (e.g. `2026-12-12` or
+    `2026-12-12T09:00`); blank/null clears the deadline; anything else is a
+    422. Stored as-is (the client owns the string it sent) so reads round-trip."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value:
+        return None
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError("Deadline must be an ISO date such as 2026-12-12.")
+    return value
+
+
 class CardCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -29,6 +46,12 @@ class CardCreate(BaseModel):
     goal: NonBlankText
     acceptance_criteria: list[NonBlankText] = Field(default_factory=list)
     out_of_scope: str = ""
+    due_date: str | None = None
+
+    @field_validator("due_date", mode="before")
+    @classmethod
+    def _due(cls, value):
+        return normalize_due_date(value)
 
 
 class CardUpdate(BaseModel):
@@ -39,13 +62,21 @@ class CardUpdate(BaseModel):
     goal: NonBlankText | None = None
     acceptance_criteria: list[NonBlankText] | None = None
     out_of_scope: str | None = None
+    due_date: str | None = None
+
+    @field_validator("due_date", mode="before")
+    @classmethod
+    def _due(cls, value):
+        return normalize_due_date(value)
 
     @model_validator(mode="before")
     @classmethod
     def reject_null_values(cls, data):
         if isinstance(data, dict):
             for field, value in data.items():
-                if value is None and field != "project_id":
+                # project_id and due_date are explicitly clearable to null;
+                # every other field must send a real value.
+                if value is None and field not in ("project_id", "due_date"):
                     raise ValueError(f"{field} cannot be null")
 
         return data

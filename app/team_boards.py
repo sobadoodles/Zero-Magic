@@ -13,6 +13,7 @@ import base64
 import json
 import secrets
 import time
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,6 +48,34 @@ class BoardEdit(BaseModel):
 class JoinInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(min_length=10, max_length=60)
+
+
+class MemberAdd(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: int = Field(ge=1, strict=True)
+    role: str = Field(default="member", pattern="^(member|leader)$")
+
+
+class MemberRole(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: str = Field(pattern="^(member|leader)$")
+
+
+def is_overdue(due_date):
+    """A deadline is overdue only while the card is still open; callers pass
+    open cards. Date-only values expire at the end of their day."""
+    if not due_date:
+        return False
+    try:
+        text = str(due_date)
+        if len(text) <= 10:
+            return date.fromisoformat(text) < date.today()
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed < datetime.now(timezone.utc)
+    except ValueError:
+        return False
 
 
 def new_join_code():
@@ -182,7 +211,26 @@ def list_boards(user=Depends(require_user)):
             "FROM team_boards b JOIN board_members m ON m.board_id=b.id WHERE m.user_id=? "
             "ORDER BY b.created_at, b.id",
             (user["id"],)).fetchall()
-        return {"boards": [board_view(row, user) for row in rows]}
+        cards = list(storage.cards.values())
+        views = []
+        for row in rows:
+            view = board_view(row, user)
+            board_cards = [card for card in cards if card.get("board_id") == row["id"]]
+            open_cards = [card for card in board_cards if card.get("stage") != "Done"]
+            view["active_card_count"] = len(open_cards)
+            view["overdue_count"] = sum(1 for card in open_cards if is_overdue(card.get("due_date")))
+            preview = []
+            for member in db.execute(
+                    "SELECT u.username, u.person_id, m.role FROM board_members m "
+                    "JOIN users u ON u.id=m.user_id WHERE m.board_id=? AND m.status='active' "
+                    "ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'leader' THEN 1 ELSE 2 END, u.username "
+                    "LIMIT 5", (row["id"],)).fetchall():
+                person = storage.people.get(member["person_id"], {})
+                preview.append({"username": member["username"], "name": person.get("name", member["username"]),
+                                "avatar_color": person.get("avatar_color", ""), "role": member["role"]})
+            view["member_preview"] = preview
+            views.append(view)
+        return {"boards": views}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -245,18 +293,92 @@ def list_members(board_id: int, user=Depends(require_user)):
     with storage.transaction() as db:
         board = membership(db, board_id, user)
         is_owner = board["owner_user_id"] == user["id"]
+        caller_role = board["role"]
+        can_manage = is_owner or user["is_admin"]
+        can_add = can_manage or caller_role == "leader"
         rows = db.execute(
-            "SELECT m.user_id, m.role, m.status, u.username, u.person_id FROM board_members m "
-            "JOIN users u ON u.id=m.user_id WHERE m.board_id=? ORDER BY m.role, u.username",
+            "SELECT m.user_id, m.role, m.status, m.requested_at, m.decided_at, "
+            "u.username, u.person_id, u.is_admin FROM board_members m "
+            "JOIN users u ON u.id=m.user_id WHERE m.board_id=? "
+            "ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'leader' THEN 1 ELSE 2 END, u.username",
             (board_id,)).fetchall()
+        overrides = {row["user_id"]: row for row in db.execute(
+            "SELECT * FROM member_profiles WHERE scope='board' AND scope_id=?", (str(board_id),))}
         members = []
         for row in rows:
-            if row["status"] != "active" and not is_owner:
+            if row["status"] != "active" and not (is_owner or caller_role in ("owner", "leader")):
                 continue
             person = storage.people.get(row["person_id"], {})
-            members.append({"user_id": row["user_id"], "name": person.get("name", row["username"]),
-                            "username": row["username"], "role": row["role"], "status": row["status"]})
-        return {"board_id": board_id, "is_owner": is_owner, "members": members}
+            override = overrides.get(row["user_id"])
+            global_skills = list(person.get("skills", []))
+            members.append({
+                "user_id": row["user_id"], "person_id": row["person_id"],
+                "name": person.get("name", row["username"]), "username": row["username"],
+                "role": row["role"], "status": row["status"],
+                "avatar_color": person.get("avatar_color", ""),
+                "global_skills": global_skills,
+                "global_responsibility": person.get("responsibility", ""),
+                "skills": json.loads(override["skills"]) if override else global_skills,
+                "responsibility": override["responsibility"] if override else person.get("responsibility", ""),
+                "overridden": override is not None,
+                "is_owner": bool(row["is_admin"]),
+            })
+        return {"board_id": board_id, "is_owner": is_owner, "caller_role": caller_role,
+                "can_manage": can_manage, "can_add": can_add, "members": members}
+
+
+@router.post("/{board_id}/members", status_code=status.HTTP_201_CREATED)
+def add_member(board_id: int, payload: MemberAdd, user=Depends(require_user)):
+    """Add a registered account by user id. The board owner (and the workspace
+    owner) add directly; a leader's addition becomes a pending request so the
+    owner still decides who joins. Idempotent for existing members."""
+    with storage.transaction() as db:
+        board = membership(db, board_id, user)
+        is_owner = board["owner_user_id"] == user["id"]
+        if not (is_owner or user["is_admin"] or board["role"] == "leader"):
+            raise HTTPException(403, "Only the board owner, a leader, or the workspace owner can add members.")
+        target = db.execute("SELECT id, username, person_id FROM users WHERE id=?",
+                            (payload.user_id,)).fetchone()
+        if target is None:
+            raise HTTPException(404, "No account with that id.")
+        existing = db.execute("SELECT role, status FROM board_members WHERE board_id=? AND user_id=?",
+                              (board_id, payload.user_id)).fetchone()
+        if existing is not None:
+            if existing["status"] == "active":
+                return {"user_id": payload.user_id, "role": existing["role"],
+                        "status": "active", "message": "Already a member."}
+            return {"user_id": payload.user_id, "role": existing["role"],
+                    "status": existing["status"], "message": "Their request is already waiting for approval."}
+        direct = is_owner or user["is_admin"]
+        role = payload.role if direct else "member"
+        member_status = "active" if direct else "pending"
+        now = time.time()
+        db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)",
+                   (board_id, payload.user_id, role, member_status, now, now if direct else None))
+        audit(db, user["id"], "board.add_member" if direct else "board.add_request", board_id, payload.user_id)
+        return {"user_id": payload.user_id, "role": role, "status": member_status,
+                "message": "Added to the board." if direct else "Request sent. The board owner will approve it."}
+
+
+@router.patch("/{board_id}/members/{target_user_id}")
+def set_member_role(board_id: int, target_user_id: int, payload: MemberRole,
+                    user=Depends(require_user)):
+    """Owner-only Member <-> Leader switch. The owner role itself is never
+    editable here; ownership transfer is a separate decision."""
+    with storage.transaction() as db:
+        owner_of(db, board_id, user)
+        row = db.execute("SELECT role, status FROM board_members WHERE board_id=? AND user_id=?",
+                         (board_id, target_user_id)).fetchone()
+        if row is None:
+            raise HTTPException(404, "No such member.")
+        if row["role"] == "owner":
+            raise HTTPException(422, "The board owner's role cannot be changed here.")
+        if row["status"] != "active":
+            raise HTTPException(409, "Approve this request before changing their role.")
+        db.execute("UPDATE board_members SET role=? WHERE board_id=? AND user_id=?",
+                   (payload.role, board_id, target_user_id))
+        audit(db, user["id"], "board.member_role", board_id, target_user_id)
+        return {"user_id": target_user_id, "role": payload.role}
 
 
 def decide(board_id, target_user_id, user, approve):
@@ -297,6 +419,8 @@ def remove_member(board_id: int, target_user_id: int, user=Depends(require_user)
         cursor = db.execute("DELETE FROM board_members WHERE board_id=? AND user_id=?", (board_id, target_user_id))
         if cursor.rowcount == 0:
             raise HTTPException(404, "No such member.")
+        db.execute("DELETE FROM member_profiles WHERE scope='board' AND scope_id=? AND user_id=?",
+                   (str(board_id), target_user_id))
         audit(db, user["id"], "board.remove_member", board_id, target_user_id)
         # No silent handoffs (the human-decides law): their cards on this
         # board become unassigned and the owner is alerted to reassign them.

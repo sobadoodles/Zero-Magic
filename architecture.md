@@ -274,7 +274,7 @@ requires documented limitations.
 ## A01 — Broken Access Control
 - **Risk:** a lower-privileged caller reaches an owner-only mutation.
 - **In the repo:** routers declare `dependencies=[Depends(require_user)]` at
-  the APIRouter level (`app/cards.py:15`, `assistant.py:28`, `projects.py:15`,
+  the APIRouter level (`app/cards.py:17`, `assistant.py:28`, `projects.py:15`,
   `prds.py:16`, `knowledge.py:26`, `boards.py:13`, `team.py:9`), so 401 for
   an anonymous caller is the default, not the opt-in. Owner-only routes go
   one higher: `POST /auth/invitations` (`app/auth.py:171`), `POST /people`
@@ -443,11 +443,27 @@ requires documented limitations.
   (used for card text) does not run on the password path, so twelve spaces currently
   pass (BUG-9, open; backlog "quick validation bugs"). A short common-password blocklist
   is also not yet in place.
+- **In the repo (self-serve sign-up, added this PR):** `POST /auth/register`
+  (`app/auth.py`) creates a person profile + a **`member`** account in one atomic
+  transaction and never sets `is_admin`; it refuses to run until an owner exists
+  (`docs/auth-model.md §5.5`) so public registration cannot race the single-owner
+  claim; it is throttled per client IP via the persisted `login_attempts` table
+  (20 accounts / 15 min, `429` beyond); usernames are uniqueness-checked
+  case-insensitively and passwords reuse the scrypt path. `GET /auth/check-username`
+  is public and **deliberately reveals whether a handle is taken** — an accepted
+  username-enumeration trade-off for self-serve signup on a localhost prototype
+  (recorded here, not silent; would need a CAPTCHA or rate-cap to harden for
+  non-localhost). `GET /auth/directory` (the @handle lookup owners need) is
+  `require_admin`, so the roster is never disclosed to members or anonymous
+  callers. Redemption of an optional `join_code` is resolved **before** any write,
+  so a bad code rolls the whole transaction back and leaves no half-created account.
 - **Status:** **Mitigated** — rate-limiting, hashing and session hygiene are enforced
   and tested; the password *content* rule (reject invisible-only) is a recorded open gap,
   not a fixed control.
   `tests/test_persistent_workspace.py::test_rate_limit`,
   `::test_expired_session`, `::test_cookie_and_logout_revocation`.
+  Sign-up: `tests/test_register.py` (20 tests) — owner-first, never-admin,
+  uniqueness, IP throttle, invalid-code rollback, check-username, directory ACL.
 
 ## A08 — Software and Data Integrity Failures
 - **Risk:** a compromised artifact or a half-applied batch changes state.
@@ -460,12 +476,19 @@ requires documented limitations.
   second write. `scripts/import_workspace.py` and `scripts/backup_database.py`
   use the SQLite backup API; `import_workspace` refuses on a non-empty DB.
   Frontend Markdown goes through vendored DOMPurify with a strict tag and
-  attribute allowlist (`frontend/app.js`), never a CDN copy.
+  attribute allowlist (`frontend/app.js`), never a CDN copy. Dependency edits
+  (`PATCH /cards/{id}/dependencies`) validate the *whole* prerequisite list —
+  unknown ids, self-links, repeats and cycles are refused before the record
+  changes, so a malformed request cannot leave the funnel unreachable.
 - **Status:** **Fixed.**
   `tests/test_persistent_workspace.py::test_batch_rolls_back_on_disk_failure`,
   `::test_concurrent_confirm_once`, `::test_legacy_import_and_consistent_backup`;
   `tests/test_assistant_actions.py::test_card_batch_rolls_back`,
-  `::test_assignment_batch_rolls_back`.
+  `::test_assignment_batch_rolls_back`;
+  `tests/test_cards.py::test_add_and_remove_prerequisites`,
+  `::test_dependency_rejects_self_and_duplicates`,
+  `::test_dependency_rejects_unknown_card`,
+  `::test_dependency_rejects_cycle`.
 
 ## A09 — Security Logging and Monitoring Failures
 - **Risk:** no audit trail means incidents are invisible.

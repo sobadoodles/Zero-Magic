@@ -141,6 +141,9 @@ def confirm_deletion(token:UUID,payload:DeleteApproval,user=Depends(require_user
     for key,c in list(storage.comments.items()):
         if c['card_id'] in ids:del storage.comments[key]
     del storage.projects[ident]
+    # Scoped skill overrides for a deleted project cannot outlive the project.
+    with storage.transaction() as db:
+        db.execute("DELETE FROM member_profiles WHERE scope='project' AND scope_id=?", (ident,))
     purge_proposals(ids,docs,ident,keep=record['id'])
     result={'status':'deleted','project_id':ident,'deleted_card_ids':sorted(ids),'deleted_brief_ids':sorted(docs),
             'deleted_comments':len(snap['comments']),'message':f'Deleted project {snap["project"]["name"]}, {len(ids)} cards, {len(docs)} briefs and {len(snap["comments"])} comments.'}

@@ -13,7 +13,7 @@ each of those has two credential paths.
 | Identity | Where it lives | How it authenticates | What it can do |
 |---|---|---|---|
 | **Owner** | `users.is_admin = 1` (`app/storage.py:60`) — exactly one row, seeded by `POST /auth/setup` (`app/auth.py:116–138`) | **Cookie** `zero_magic_session` or **Bearer** `Authorization: Bearer <api_token>`; both resolve to the same `users` row | All member powers **plus** invitations, people creation, any-record override, and minting / listing / revoking API tokens (mint + revoke additionally require the cookie path) |
-| **Member** | `users.is_admin = 0` — any second account via `POST /auth/accept-invite` (`auth.py:199–215`) | Cookie (Bearer minting is admin-only, so members never have tokens) | Board use: cards, comments, briefs, projects, knowledge — with per-record ownership gates |
+| **Member** | `users.is_admin = 0` — any second account via `POST /auth/accept-invite` (`auth.py:358`) **or** self-serve `POST /auth/register` (`auth.py::register`, which also creates the person profile in the same transaction) | Cookie (Bearer minting is admin-only, so members never have tokens) | Board use: cards, comments, briefs, projects, knowledge — with per-record ownership gates |
 | **Agent (assistant)** | No account. Model calls run *under the signed-in user's session* inside `app/assistant.py` | Cannot present credentials of any kind | Only **stages** writes as proposals; the human's own confirm finalises them |
 
 The design law (AGENTS.md / CLAUDE.md / ADR-001) is that the agent is a
@@ -41,6 +41,9 @@ Legend: `Cookie` means the session-cookie path; `Bearer` means `Authorization: B
 | `POST /invitations` | ✓ | **403** | 401 | `Depends(require_admin)` (`app/auth.py:171`) |
 | `POST /invitation` (validate) | ✓ | ✓ | ✓ | Token-only; returns name |
 | `POST /accept-invite` | ✓ | ✓ | ✓ | Once per token, 48 h TTL |
+| `POST /register` | — | — | ✓ | Self-serve: creates a person + a **member** account (never admin). 409 until an owner exists; per-IP throttled; 409 on duplicate username or invalid `join_code` |
+| `GET /check-username` | ✓ | ✓ | ✓ | Public availability probe; intentionally discloses whether a handle is taken (see OWASP A07) |
+| `GET /directory` | ✓ | **403** | 401 | `Depends(require_admin)`; @handle lookup so owners can add teammates by handle; member accounts only |
 | `GET /tokens` | Cookie ✓ · Bearer ✓ | 403 | 401 | `Depends(require_admin)`; metadata list, never returns raw token |
 | `POST /tokens` | **Cookie only** | 403 | 401 | `require_cookie_admin` — Bearer caller gets 403 "browser session" |
 | `DELETE /tokens/{id}` | **Cookie only** | 403 | 401 | Same guard; own tokens (404 otherwise, 409 if already revoked) |
@@ -121,6 +124,7 @@ for agents — is the one genuine gap"*. Each clause is locked by a named test:
 | Proposals are **account-bound** (foreign `user_id` → 404) | `assistant.confirm` + `projects.confirm_deletion` | `tests/test_persistent_workspace.py::test_proposal_account_bound`; `tests/test_assistant_actions.py::test_other_conversation_cannot_confirm` |
 | AI-written operations **cannot skip confirmation** | Model has no confirm tool; every write goes `preview → approve → receipt` | `tests/test_assistant_actions.py::test_injected_card_text_cannot_trigger_writes`; `tests/test_agent_actions.py::test_injected_card_text_cannot_self_apply` (unauth self-confirm → 401) |
 | **Real Bearer API tokens** for external callers (last gap the plan named) | `require_user` Bearer fallback (`auth.py:78–110`); `api_tokens` table (`storage.py`); `require_cookie_admin` for mint/revoke (`auth.py`) | `tests/test_api_tokens.py` — 22 tests covering positive Bearer read/write/assistant, bad / expired / revoked tokens all 401, escalation guards, admin-only for members, cap at 20, plaintext never in DB, `last_used_at` updates only on success, password reset revokes tokens |
+| Self-serve **sign-up never mints an owner**, needs an owner first, is throttled, uniqueness-checked, and rolls back on a bad join code; the handle directory is admin-only | `app/auth.py::register` / `check_username` / `directory` | `tests/test_register.py` — 20 tests: `::test_register_blocked_until_an_owner_exists`, `::test_register_never_admin_even_if_payload_injects_role`, `::test_register_ip_throttle_forty_two_nine`, `::test_register_invalid_join_code_409_and_creates_no_account`, `::test_directory_member_forbidden_anonymous_unauthorized` |
 
 ## 4. What "done" looks like
 

@@ -1,4 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+
 from app.auth import require_user
 
 from app import storage, team
@@ -13,6 +15,12 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/cards", tags=["Cards"], dependencies=[Depends(require_user)])
+
+
+class DependenciesUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    depends_on: list[int] = Field(default_factory=list, max_length=30)
+
 
 # Week 5 three-tier: the rules moved to app/domain/card_state.py; these names
 # are re-exported so existing consumers (assistant staging, tests) are unchanged.
@@ -119,6 +127,52 @@ def delete_card(card_id: int):
     # Clear cached operations referring to the deleted card.
     from app.projects import purge_proposals
     purge_proposals({card_id}, set(), None)
+
+
+@router.patch("/{card_id}/dependencies")
+@storage.synchronized
+def update_dependencies(card_id: int, payload: DependenciesUpdate):
+    """Set the prerequisite list for one card.
+
+    Dependencies are normally created by a PRD breakdown, but the board's
+    dependency map lets a teammate add or remove one directly. Every write is
+    validated as a whole: unknown cards, self-links, repeats and cycles are
+    refused before the record changes, so the funnel can never be deadlocked by
+    a bad edge.
+    """
+    card = storage.cards.get(card_id)
+    if card is None:
+        raise HTTPException(status_code=404, detail="Card not found")
+
+    ids = list(dict.fromkeys(payload.depends_on))
+    if len(ids) != len(payload.depends_on):
+        raise HTTPException(status_code=422, detail="A prerequisite cannot be listed twice.")
+    if card_id in ids:
+        raise HTTPException(status_code=422, detail="A card cannot depend on itself.")
+    for dependency_id in ids:
+        if dependency_id not in storage.cards:
+            raise HTTPException(status_code=404, detail=f"Prerequisite #{dependency_id} does not exist.")
+
+    def reaches(start: int, target: int, seen: set[int]) -> bool:
+        if start == target:
+            return True
+        if start in seen:
+            return False
+        seen.add(start)
+        return any(
+            reaches(nxt, target, seen)
+            for nxt in storage.cards.get(start, {}).get("depends_on", [])
+        )
+
+    for dependency_id in ids:
+        if reaches(dependency_id, card_id, set()):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Adding #{dependency_id} would create a dependency cycle.",
+            )
+
+    card["depends_on"] = ids
+    return card
 
 
 @router.post(

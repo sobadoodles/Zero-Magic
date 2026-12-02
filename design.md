@@ -1,255 +1,378 @@
 # Zero Magic — design system
 
-The contract for the board UI. **Rule of the day, kept as law: use only what
-is in this file. New UI that needs a value not listed here must add the token
-to `:root` in `frontend/styles.css` and to this page first — in the same
-commit — and only then use it.** No inline styles, no one-off hex, no
-framework, no build step (ADR-001's dependency-free vanilla SPA).
+The contract for the board UI. **Rule of record, kept as law: use only what is
+in this file. New UI that needs a value not listed here must add the token to
+`:root` **and** `[data-theme="dark"]` in `frontend/styles.css` first — in the
+same commit — and only then use it.** No inline styles, no one-off hex, no
+framework, no build step (ADR-001's dependency-free vanilla SPA). Every surface,
+border, shadow, radius and state consumes a CSS custom property; layout spacing
+and directional borders use **CSS Logical Properties** (`padding-inline`,
+`margin-inline-start`, `border-inline-start`, `inset-inline-end`, logical
+`border-radius` shorthands) so LTR ⇄ RTL flips as a whole with no visual
+regressions.
 
 Everything below is read from `frontend/styles.css` as it ships; if code and
 this document disagree, the code is the bug or the document is stale — fix
 whichever, in the PR that touches the other.
 
+> **Palette decision of record — superseded 1 Dec 2026.** The mentor's 25 Nov
+> "hybrid" (warm-paper neutrals + indigo accent) is **replaced** by this token
+> contract: a deep anchored midnight-navy sidebar over an airy cool-ice canvas,
+> a **petrol-teal** primary, a **warm-amber** attention/hero accent, and a
+> curated pastel surface+ink pair system for stages, badges, tiles and avatars.
+> Amber keeps the *human-must-act* semantics the old `--attention` carried; it
+> is still never a generic button fill. `brand-primary` is now the primary
+> button/accent fill.
+
 ## Tokens
 
-### Color (light)
+### Color — Light (default, `:root`)
 
 | Token | Value | Meaning |
 |---|---|---|
-| `--bg` | `#f4f1ea` | Page background — warm paper, from `ui ux/` refs; also recessed fills (inputs, bubbles) |
-| `--panel` | `#fffdf8` | Surfaces: cards, dialogs, chips |
-| `--ink` | `#201d1a` | Primary text |
-| `--muted` | `#78716a` | Secondary text, counts, empty states; also the resting input border |
-| `--line` | `#e3dccf` | Hairlines, dividers, card borders |
-| `--accent` | `#4f46e5` | Action color: primary buttons, links, focus ring, "you are here" (indigo kept by mentor decision, 25 Nov) |
-| `--accent-soft` | `#eef0fe` | Accent tint: hover fills, selected chip backgrounds, avatar ground |
-| `--accent-contrast` | `#ffffff` | Text on accent fills |
-| `--error` | `#b42318` | Danger text/borders only; destructive confirmations |
-| `--attention` | `#f3df7c` | Soft yellow — **a human must act**: pending-approval badges, due-soon highlights (LeaseFlow's signature cue). Never a button fill |
-| `--attention-ink` | `#5a4a12` | Text on attention fills |
+| `--bg-sidebar` | `#192434` | Deep midnight navy-slate nav anchor |
+| `--bg-sidebar-top` | `#133C4B` | Top-of-rail gradient stop (profile header) |
+| `--bg-sidebar-hover` | `rgba(255,255,255,.08)` | Rail row hover |
+| `--text-sidebar` | `#CBD5E1` | Muted cool silver nav text |
+| `--text-sidebar-muted` | `#7C8DA3` | Nav headings / counts |
+| `--text-sidebar-strong` | `#FFFFFF` | Hover/active text on the dark rail |
+| `--border-sidebar` | `rgba(255,255,255,.08)` | Rail dividers |
+| `--bg-canvas` | `#EEF3F6` | Cool-ice workspace background (white cards pop without heavy borders) |
+| `--bg-surface` | `#FFFFFF` | Primary bento card surface |
+| `--bg-surface-subtle` | `#F7F9FB` | Nested surface, input fill, empty striping |
+| `--bg-surface-hover` | `#F1F5F9` | Hover fill |
+| `--border-subtle` | `rgba(25,36,52,.07)` | Hairlines, card borders |
+| `--border-default` | `rgba(25,36,52,.13)` | Control borders, dividers |
+| `--border-strong` | `rgba(25,36,52,.22)` | Hover/pressed borders |
+| `--border-focus` | `#1B5E72` | Focus outline color |
+| `--ring-focus` | `0 0 0 3px rgba(27,94,114,.18)` | Focus ring shadow |
+| `--text-primary` | `#141C2B` | Primary ink |
+| `--text-secondary` | `#526075` | Secondary text |
+| `--text-muted` | `#8592A6` | Meta / counts / empty states |
+| `--brand-primary` | `#164E63` | Deep petrol teal — primary buttons, active accents, links |
+| `--brand-primary-hover` | `#113D4E` | Primary hover |
+| `--brand-on-primary` | `#FFFFFF` | Text on brand fills |
+| `--brand-soft` | `#E4EEF1` | Brand tint: hover fills, selected chips, avatar ground |
+| `--brand-ink` | `#12414F` | Text on brand-soft fills |
+| `--accent-amber` | `#F4B854` | Hero highlight / due-soon (human must act) |
+| `--accent-coral` | `#E66A6A` | Overdue, destructive, error |
+| `--accent-mint` | `#2FA684` | Done / completed / valid |
 
-### Color (dark)
+### Pastel surface & ink PAIRS (stages, badges, icon tiles, avatars)
 
-Auto via `prefers-color-scheme:dark`, or forced with
-`data-theme="dark|light"` on `<html>`. Same token names, these values:
-`--bg #16130e`, `--panel #1f1b15`, `--ink #ece7dd`, `--muted #a39a8d`,
-`--line #373126`, `--accent #b1baff`, `--accent-soft #22263e`,
-`--accent-contrast #16130e`, `--error #ffaaaa`, `--attention #d9c25c`,
-`--attention-ink #241d07`. Components never pick a theme; they consume
-tokens and the engine decides.
+| Family | bg | border | ink | Used for |
+|---|---|---|---|---|
+| Slate | `#EDF1F5` | `#D7E0E9` | `#3B4A5E` | Spec |
+| Sky | `#E5F2FF` | `#C5E1FF` | `#1E5A99` | Ready |
+| Butter | `#FFF3D6` | `#F8DF9F` | `#8C5A08` | Building · attention |
+| Lavender | `#F1EAFF` | `#DDD0FF` | `#5B3AA6` | Checks |
+| Blush | `#FFE8EE` | `#FACBD8` | `#9E3454` | Validation / editorial accent |
+| Mint | `#E2F7F0` | `#BCEAD9` | `#176B52` | Done |
+| Coral | `#FFE9E9` | `#FACACA` | `#A82929` | Blocked / overdue |
 
-## References — `ui ux/`
-
-The visual source material (kept untracked in `ui ux/`, analysed 25 Nov):
-
-| File | Adopted as |
-|---|---|
-| `b452fe0d…jpg` "LeaseFlow" | Attention-yellow semantics (`--attention`), dashboard composition (KPI strip → stage row → human-queue card with count badge → right rail), left sidebar with a **top workspace-switcher slot** reserved for environments v2 |
-| `b685c85d…jpg` "intelly" | Sidebar nav grouping (WORKSPACE/TOOLS sections), segmented-control habit (Today/Week/Month → our range pickers), calendar layout = future KPI home |
-| `2a22f6e5…jpg` component kit | State dictionary: default/focused/error/filled inputs, hover/pressed buttons, empty state with line-art, elevation samples. **Its margin hex labels are AI-garbled (`AAS17AF`…) — we sampled colours from the pixels; never copy those strings** |
-| `ffc5c5c5…jpg` warm bento | Card rhythm: pill headers on panels, quote-mark block motif (future: comment highlight) |
-| `104df59c…jpg` pastel folders | Environment icons (folders = team spaces) for the v2 launcher; pastel set seeds future chart colours |
-| `77abb87c…jpg` window doodle | Auth-screen motif + "opening/environments" metaphor (Slice E) |
-
-Palette decision of record (mentor, 25 Nov): **hybrid** — indigo accent and
-the dark engine stay; neutrals went warm-paper and `--attention` was born.
-The reference black-pill primary buttons were **not** adopted (accent stays
-the primary fill); revisit only via a design.md PR.
+Each family is exposed as `--{family}-bg / -border / -ink`; the reusable
+`.badge-{slate,sky,butter,lav,blush,mint,coral,amber}` classes consume them.
 
 ### Stage identity
 
-Each funnel stage owns one hue, used in exactly two places: the 3px column
-top bar (`--stage-bar`) and the 8px header dot (`.stage-dot`). Never use a
-stage hue anywhere else.
+Each funnel stage owns one hue, surfaced in the column top bar (`--stage-bar`),
+the header dot (`.stage-dot`) and the card's inline-start accent stripe. The
+`.board-column[data-stage="…"]` rules map `--stage-*` to the family triples.
 
-| Stage | `data-stage` | Color |
-|---|---|---|
-| Spec | `Spec` | `#94a3b8` slate — unproven |
-| Ready | `Ready` | `#3b82f6` blue — approved |
-| Building | `Building` | `#f59e0b` amber — hands moving |
-| Checks | `Checks` | `#a855f7` purple — machines judging |
-| Validation | `Validation` | `#ec4899` pink — a human must read this |
-| Done | `Done` | `#14b8a6` teal — merged |
+| Stage | `data-stage` | Bar | Family |
+|---|---|---|---|
+| Spec | `Spec` | `#94A3B8` | Slate |
+| Ready | `Ready` | `#3B82F6` | Sky |
+| Building | `Building` | `#F59E0B` | Butter |
+| Checks | `Checks` | `#A855F7` | Lavender |
+| Validation | `Validation` | `#EC4899` | Blush |
+| Done | `Done` | `#14B8A6` | Mint |
 
 ### Project palette
 
-Eight named pairs (`--project-bg` + `--project-ink`) set on
+Eight named pairs (`--project-{name}-bg` + `--project-{name}-ink`) set through
 `.project-{indigo,blue,teal,green,amber,orange,pink,purple}`; the label's
-leading dot uses `currentColor`. Projects choose one of the eight; there is
-no free color picker.
+leading dot uses `currentColor`. The same eight tint avatars via
+`.avatar-{palette}` and swatches via `.swatch-{palette}` (`.swatch-none` = panel
+ground + muted ring). There is no free color picker.
 
-| Class | Background | Ink |
+### Color — Dark (`[data-theme="dark"]`, mirrored for `prefers-color-scheme: dark`)
+
+A layered 4-step warm-charcoal/midnight elevation ladder so the rail, canvas,
+cards and inner controls stay clearly separated — never flat black-on-black:
+
+| Step | Token | Value |
 |---|---|---|
-| `project-indigo` | `#eeefff` | `#4333b8` |
-| `project-blue` | `#e8f1ff` | `#184b94` |
-| `project-teal` | `#e2f5f2` | `#17665e` |
-| `project-green` | `#eaf4e7` | `#396326` |
-| `project-amber` | `#fff2cc` | `#795200` |
-| `project-orange` | `#ffebdf` | `#944600` |
-| `project-pink` | `#fce6ef` | `#92395c` |
-| `project-purple` | `#f1e8ff` | `#703b9d` |
+| 0 · rail anchor | `--bg-sidebar` / `--bg-sidebar-top` | `#111621` / `#131A28` |
+| 1 · canvas | `--bg-canvas` | `#161B26` |
+| 2 · card surface | `--bg-surface` | `#1E2534` |
+| 3 · inner/nested | `--bg-surface-subtle` / `--bg-surface-hover` | `#262F42` / `#2C3650` |
+
+Text: `--text-primary #F3F5F9`, `--text-secondary #A6B1C4`, `--text-muted #6F7C93`.
+Borders: `--border-subtle rgba(255,255,255,.06)`, `--border-default rgba(255,255,255,.12)`.
+
+**`--brand-primary #EAE4D7` (warm cream) with `--brand-on-primary #141820`.**
+CRITICAL RULE: whenever a light/cream background is applied to a button, active
+pill or toggle knob in dark mode, the fill and its `color: var(--brand-on-primary)`
+are set together so text is never invisible — components get both from the
+tokens, they never hand-pick them.
+
+Dark pastel badges use **14% alpha tint backgrounds, 28% alpha borders and
+high-luminance pastel inks** (`#C7D2FE`, `#BFDBFE`, `#FDE68A`, `#DDD6FE`,
+`#FBCFE8`, `#A7F3D0`, `#FECACA`) so badges stay soft yet pass WCAG AA. The dark
+token block is written twice on purpose (media query + `[data-theme]`); the
+legacy aliases `--bg/--panel/--ink/--muted/--line/--accent/--accent-soft/
+--accent-contrast/--attention/--attention-ink/--error/--rail-*` are late-bound
+`var()` references declared once in `:root`, so they re-resolve under dark
+automatically.
 
 ### Type
 
 | Token | Stack | Use |
 |---|---|---|
-| `--sans` | `system-ui, -apple-system, "Segoe UI", sans-serif` | Everything; base 16px/1.6 |
-| `--serif` | `Iowan Old Style, Palatino…, Georgia, serif` | Editorial display lines |
-| `--mono` | `ui-monospace/Cascadia/Consolas` | Card refs (`#42`), counts, ids, invite URL |
+| `--font-ui` | `'Plus Jakarta Sans','Inter',system-ui,sans-serif` | Latin UI + display; base 14px/1.55 |
+| `--font-fa` | `'Vazirmatn','IRANSansX',system-ui,sans-serif` | Applied on `[dir="rtl"]` |
+| `--mono` | `ui-monospace,'Cascadia Code',Consolas` | Card refs (`#46`), counts, ids, dates |
 
-Scale: `h1 clamp(24px, 3vw, 32px)` (700, −0.02em), `h2 22px` (700),
-`h3 18px`, card title 15px/1.35 weight 600, body 16px/1.6, card goal 13px,
-`--eyebrow` 12px uppercase accent, small 12–14px muted. No other sizes
-without adding them here.
+`.mono-num { font-variant-numeric: tabular-nums }` for KPI figures, column
+counts, card refs and timestamps. Webfonts are **not** fetched from a CDN
+(no-CDN law, ADR-001): the stacks declare the intended faces and fall back to
+`system-ui`; adding a face means vendoring the file under `frontend/vendor` in
+the same PR.
+
+Scale: page display title `28px / 700 / -.025em`; section eyebrow `11px / 700 /
++.09em / uppercase` (`.eyebrow`); card header `16px / 650`; body `14px / 1.55`;
+meta/helper `12px / 1.45`. Display headings keep the editorial trailing period
+("The board.", "A new card.") with bold weight.
 
 ### Space, radius, elevation
 
-- Spacing scale: `--space-1…8` = 4, 8, 12, 16, 20, 24, 32. Gaps and margins
-  snap to these.
-- Radius: `--r-sm` 8 (buttons, inputs), `--r` 12 (cards and panels — the old
-  10px card exception was folded into `--r` in the Nov-25 visual language
-  pass), `--r-lg` 16, `--r-pill` 999 (chips, dots stay 50%).
-- Shadow: `--shadow-sm` (card resting), `--shadow` (hover/dialog). Two only.
+- Spacing scale `--space-1…8` = 4/8/12/16/20/24/32. Gaps and margins snap here,
+  applied through logical properties.
+- Radius: `--radius-xl` 24 (outer shells, modals, drawers), `--radius-lg` 18
+  (bento cards, Kanban columns, KPI cards), `--radius-md` 12 (task cards, inputs,
+  dropdowns, icon tiles), `--radius-sm` 8 (compact tags, buttons), `--radius-pill`
+  9999 (search, status badges, segmented controls, avatars).
+- Shadow: `--shadow-card` (resting bento), `--shadow-float` (modals, drawers,
+  toasts, popovers), plus `--shadow-sm` for hairline chips. Dark values are
+  deeper and warmer-neutral than light.
+- Motion: `--ease cubic-bezier(.22,1,.36,1)`, `--t-fast 180ms`. Card hover is a
+  `translateY(-2px)` + shadow lift; buttons/drawers/tabs transition background,
+  border-color, box-shadow, transform, opacity only. `prefers-reduced-motion:
+  reduce` disables transitions, animations and transforms outright.
+
+## References — `ui ux/`
+
+The six mentor images (kept untracked in `ui ux/`) remain the composition
+source; **their palette is now superseded by the tokens above.**
+
+| File | Adopted as |
+|---|---|
+| `b452fe0d…` "LeaseFlow" | Dashboard composition (KPI strip → stage row → human-queue card with count badge → right rail); attention-yellow semantics now carried by `--accent-amber`/Butter |
+| `b685c85d…` "intelly" | Sidebar nav grouping (WORKSPACE/TOOLS), segmented-control habit |
+| `2a22f6e5…` component kit | State dictionary for inputs/buttons/empty/elevation — **its margin hex labels are AI-garbled; never copy those strings** |
+| `ffc5c5c5…` warm bento | Card rhythm: pill headers on panels, quote-mark motif |
+| `104df59c…` pastel folders | Pastet surface set seeds the stage/badge/avatar pairs |
+| `77abb87c…` window doodle | Auth-screen motif (`.auth-card` notch + ✕) |
 
 ## Components
 
-- **Button** — 44px min-height (tap floor), `--line` border on `--panel`,
-  accent hover. Variants: `.button-primary` (accent fill),
-  `.button-quiet` (transparent), `.button-danger` (error text+border, never
-  an error *fill*), `.icon-button` (44px square, × glyphs),
-  `.column-add` (+ in a column header), `.file-button` (label-as-button).
-- **Input / textarea / select** — full width, `--bg` fill, 1px `--muted`
-  border, `--r-sm`, 44px min-height; focus is the global ring.
-- **Board card** `.board-card` — `--panel` on `--line` border, `--r-sm`,
-  `--shadow-sm`; hover: accent border + `--shadow` + 1px lift. Dragging:
-  opacity .45. Content order: mono ref, title (inline-editable `.editable`),
-  goal, then `.card-bottom` row.
-- **`.editable`** — transparent hover-to-accent-soft field; the only way
-  text is edited in place.
-- **Member chip / avatar** — `.member-chip` (bare, no chrome) wrapping
-  `.avatar`: 26px circle, initials, `--accent-soft` ground + accent text;
-  `.avatar-none` is the dashed-ring empty state; `.avatar-{palette}` (the
-  eight palette names) tints the ground+ink with that pair when the
-  person's `avatar_color` is set. **Generated avatars are the
-  policy: no image uploads, ever.**
-- **Profile dialog** (`#account-profile`) — `.profile-head` pairs an
-  `.avatar-lg` circle (`--avatar-lg`: 56px, initials at 20px) with name +
-  handle; `.skill-chip` pills (accent text on `--accent-soft`, 12px,
-  `--r-pill`); assigned-card counts render as `muted small` text, no new
-  style. `.avatar-picker` is a borderless fieldset of `.color-swatch`
-  buttons: 44px tap targets painting a 28px dot from the palette pairs
-  via `swatch-{palette}` (`swatch-none` = panel ground + muted ring);
-  the pressed swatch reuses the focus ring (3px accent outline, offset
-  2px). `avatar_color` is a person field ∈ the eight palette names or "".
-- **Project label** `.project-label` — pill from the palette table above.
-- **Feedback** `.feedback` — accent-soft block with 3px accent border;
-  `.feedback.error` swaps to error ink/border. `role="alert"` on
-  announcements.
-- **Dialogs** — native `<dialog>`, `--r` radius, `--shadow`; wide variants
-  (`thread-panel` 780px, `brief-dialog` 760px). Headers use
-  `.dialog-header` + `icon-button[data-close]`.
-- **Thread** — bubbles: `--bg` fill, radius `0 8px 8px 8px`, mono-free;
-  author 14px bold + 12px muted time.
-- **Stage column** `.board-column` — top bar per the stage table; header =
-  dot + 14px h3 + mono count + `+`; empty = "No cards" in muted;
-  `.drop-target` = accent-soft ground with inset 2px accent ring, shown only
-  while a legal drag hovers (moves legality lives in `MOVES`, app.js).
+Components consume tokens only; none pick a theme.
 
-- **Side nav** (`.side-nav`) — the left rail both reference dashboards
-  use (intelly grouping + LeaseFlow structure): brand, WORKSPACE group
-  (Board / Me / Team as `.nav-view`s, active = accent fill, `aria-current
-  = "page"`), TOOLS group (`.nav-item`s opening the dialogs), spacer, then
-  a footer (account button + theme toggle). Compact 40px nav rows are the
-  app-chrome exception to the 44px floor (theme-toggle precedent); the
-  floor governs page content. **Top-of-sidebar slot above WORKSPACE is
-  reserved for the environments switcher (v2).** Collapses to a horizontal
-  Below 760px the rail collapses to a horizontal row. The ✦ badge is the
-  collapse control: clicking it hides the sidebar entirely and a matching
-  ✦ reopen button appears at the top of the content column (state persists
-  in localStorage; both buttons carry aria-expanded/labels, focus returns
-  to Board on reopen).
-- **Dashboard** (`.dash`) — LeaseFlow-derived composition. Full-width top
-  band (`.dash-top`): profile head, responsibility, skill chips, then the
-  **KPI strip** (`.kpi-strip` / `.kpi`: 24px tabular number + 12px label;
-  chips whose count means *a person must act* take `.kpi-attention` — the
-  only sanctioned attention fill). Below, two columns ≥1080px (3fr/2fr):
-  main = "Awaiting your approval" first, then "My cards" by stage; rail =
-  "Awaiting human validation" and "Recent comments". Section headers may
-  carry an `.attention-pill` count badge (pill, yellow, ink text — never
-  the accent colour). Rows are buttons deep-linking: card rows open the
-  card dialog, preview rows open Plan with AI. Card rows may carry a
-  trailing `.move-next` button (accent text, left hairline, 44px) applying
-  the single legal forward stage move through the same validated endpoint
-  drag uses — inline editing without leaving the dashboard. A
-  "Project files" block lists the documents and briefs of the person's
-  projects: a doc row opens the Documents dialog, a brief row deep-links
-  the Brief library to that record. The Me view doubles as any
-  person's profile (`setView("me", personId)`); account-bound blocks
-  (pending approvals) render only for self — the API cannot serve another
-  account's list.
-- **Inline proposal actions** (`.row-btn` on approval rows) — Apply
-  (accent) and Discard (muted) live on each "Awaiting your approval" row
-  and call the same confirm/cancel contracts as the chat dialog, with the
-  conversation id from `GET /assistant/proposals`. Expired rows refresh
-  themselves instead of leaving a dead button. `.inline-reply` opens
-  under a card row: one textarea, "Comment"/"Cancel", posts through
-  `POST /cards/{id}/comments`; server still owns the author identity.
-- **Auth card** — the sign-in panel borrows the `77abb87c` window doodle:
-  a `::before` tab notch and a `::after` ✕ turn it into a small window,
-  the "opening" metaphor the environments launcher will inherit. Pure
-  decoration (aria-hidden by being pseudo-elements); no new tokens.
-- **Workload strip** (`.workload` / `.workload-row`) — per-person KPI
-  rows used by the Team view: avatar + name left, stage-count pills
-  right (accent-soft on accent, 11px). `.kpi-strip` above it carries
-  the four headline numbers (Total / In Validation / Completed /
-  Comments this week); the validation KPI wears `.kpi-attention` when
-  non-zero. Both are read-only views over `GET /api/v1/stats`.
-- **Team roster** (`.team-grid`) — responsive grid of `.person-tile`
-  buttons (avatar-lg + name + login state + per-stage load summary),
-  min column 220px; tile click opens that person's profile view.
-- **Team boards** (`.team-card` in the Team view; `.teams-dialog` for
-  create/edit/join/members) — a board row is name (15px) + optional
-  `.team-desc` + `.team-meta` pills: `.role-pill` (Owner/Leader/Member),
-  `.team-count` (tabular members/cards), and the same `.attention-pill`
-  from the dashboard for pending approvals (yellow = a human must act).
-  `.team-actions` reuses `.row-btn` styling. The dialog has three modes
-  (create/edit form, join-by-code, member panel with inline
-  approve/reject) toggled by `teamDialogMode`; "Back" returns to the
-  inline list. The "New join code" button ROTATES (voids the old) —
-  labelled honestly because a shown-once code cannot be re-displayed.
+**Bidi rule.** User-generated text (titles, goals, comments, passage quotes, project
+names, calendar pills) carries `unicode-bidi: plaintext`, so a Latin sentence inside an
+RTL workspace keeps its full stop at the end instead of flipping it to the start; Persian
+stays right-to-left. System labels keep the document direction.
+
+- **Button** — 44px min-height (tap floor). Variants `.button-primary`
+  (`--brand-primary` fill + `--brand-on-primary` text), `.button-quiet`
+  (transparent), `.button-danger` (coral text+border, never a coral *fill*),
+  `.icon-button` (× glyphs), `.column-add` (+ in a column header), `.add-plus`,
+  `.file-button` (label-as-button).
+- **Input / textarea / select** — full width, `--bg-surface-subtle` fill,
+  `--border-default` 1px, `--radius-sm`, 44px floor; focus swaps to
+  `--bg-surface` + `--ring-focus`. **Autofill override:** `input:-webkit-autofill
+  (:hover/:focus)` forces `box-shadow: 0 0 0 1000px var(--bg-surface-subtle) inset
+  !important` and `-webkit-text-fill-color: var(--text-primary) !important` so
+  saved credentials never flash grey-blue. **Scrollbars:** sleek 6px rounded,
+  tinted `--border-default`, on `::-webkit-scrollbar` + `scrollbar-color`.
+- **Board column** `.board-column` — `data-stage` maps `--stage-bar/-bg/-border/
+  -ink`. Identity is a rounded pastel **header strip** (`.column-header`: `--stage-bg`
+  ground, `--stage-border` 1px, dot, name, mono count, collapse `◂`, `+`). The
+  body is `--bg-surface-subtle`; `.drop-target` = `--brand-soft` ground with a 2px
+  dashed brand border (legal drop only), `.drop-invalid` = coral pair. An empty
+  column collapses to a **48px pastel strip** (`.is-collapsed` +
+  `.collapsed-strip`, vertical title, count pill); clicking it re-expands. The grid
+  is `repeat(6, minmax(220px, 1fr))` inside `.board-scroll` (horizontal), with a
+  trailing 30px `.board-viewport::after` fade so the last column is never dimmed.
+- **Board card** `.board-card` — white elevated bento: `--bg-surface`,
+  `--radius-md`, `--shadow-sm`; hover lift + `--shadow-card`; dragging opacity
+  .45. Anatomy: `.task-top` (project pill + spacer + `.lock-pill` "🔒 n blockers"
+  + mono `#id`), a 3-line-clamped `.card-title` that is click-to-edit, then
+  `.task-foot` (`.due` urgency pill — neutral / `--butter` soon / `--coral`
+  overdue / `--mint` done — and avatar + comment count on the right). The project
+  pill is `inline-block` with ellipsis + `title`, so a long name truncates
+  instead of wrapping when a lock pill shares the row.
+- **Title editor** `.title-editor` — zero-button inline textarea (Prompt 4B):
+  auto-height, inherits the title's own type (15px card / 24px drawer), Enter
+  saves, Escape and blur revert, `draggable=false` while editing.
+- **View switch + filter pills** — `.view-switch` segmented pill (Kanban |
+  Calendar) with `aria-pressed`; `.board-filters` holds `.filter-pill` buttons that
+  open `.filter-menu` listboxes. The native `#project-filter`, `#person-filter`,
+  `#deadline-filter` stay in the DOM `.sr-only` as the source of truth, so every
+  existing render path keeps working.
+- **Calendar** — `.calendar-shell` + `.calendar-head` (prev/next/Today + month +
+  year selects), 7-column `.calendar-weekdays`/`.cal-row`, `.cal-cell` with mono
+  day number and hover/focus `+` (`.cal-add`) for quick create. Deadlines render
+  as `.cal-pill` tinted by `--project-bg/-ink`, coral dot + inset ring when
+  overdue. Persian (`lang="fa"`) switches the grid to Jalali (Saturday-first,
+  Vazirmatn-friendly labels); English to Gregorian (Sunday-first).
+- **Card drawer** `.card-sheet` — right-anchored `min(980px, 94vw)` dialog,
+  full-height, two columns `58fr / 42fr` that scroll independently
+  (`.drawer-left` brief + `.drawer-right` meta/live talk), stacking to one column
+  ≤860px. Header carries `.card-id-pill` and `.lineage-badge`; `.drawer-title` is
+  the Prompt 4B inline title editor.
+- **Source passage** `.passage-card` — `--bg-surface-subtle` card with a 3px
+  `--lav-border` inline-start border, mono `.passage-id`, `.passage-source` badge,
+  verbatim `.passage-text`, `.passage-link`.
+- **Prerequisite map** `.dep-map` — `.dep-node` cards (`.dep-current` brand tint,
+  `.dep-blocking` coral, `.dep-cleared` mint, `.dep-downstream` sky) joined by
+  `.dep-branch` connector lines; `.dep-warning` is the coral deadline-conflict
+  banner; `.prereq-picker` is the search-add panel.
+- **Metadata bento** `.meta-bento` — nested `--bg-surface` card for stage,
+  assignee + skill preview, project dot (`.project-dot`), deadline + presets;
+  `.saved-flag` is the transient mint "Saved ✓" micro-indicator.
+- **Live discussion** `.embedded-thread` — chat inside the drawer; `.live-pill`
+  with `.live-pulse` mint halo (8s polling), speech cards on
+  `--bg-surface-subtle`, `.thread-handle` in brand ink, auto-growing composer.
+- **Toast** `.toast-stack` — fixed bottom-inline-end; `.toast` with a 4px
+  `.toast-stripe` (brand / coral warning / mint success), title + body, `#12`
+  links (`.toast-link`). Warnings and errors persist; successes auto-dismiss.
+  The only error surface on the board — nothing fails silently.
+- **`.editable`** — transparent hover-to-`--brand-soft` field; the only in-place
+  edit primitive.
+- **Chip / avatar / badge / pill** — `.member-chip` wraps `.avatar` (26px circle,
+  initials, `--brand-soft` ground + brand text; `.avatar-none` dashed ring;
+  `.avatar-{palette}` tints from the project palette). `.badge-*` use the pastel
+  pairs. `.project-label` pill with `--project-bg/-ink`. `.role-pill`,
+  `.skill-chip`, `.workload-pill`, `.team-count` (tabular), `.attention-pill`
+  (Butter — human must act, never brand).
+- **Feedback** `.feedback` — `--brand-soft` block with 3px inline-start brand
+  border; `.feedback.error` swaps to coral ink/border (`role="alert"`).
+
+### Signature geometry (reusable utilities)
+
+1. **Curved sidebar active-tab cutout** — `.nav-view[aria-current="page"]` /
+   `.nav-item.is-active`: filled with `--bg-canvas` and `--text-primary` while
+   the rest of the rail stays dark. Square on the rail-side
+   (`border-start-end-radius/border-end-end-radius: 0`), pill-rounded on the
+   inline-start side; two 18×18 `::before`/`::after` pseudo-elements at
+   `inset-inline-end: 0` (top −18px / bottom −18px) use a `radial-gradient`
+   carve so the tab curves organically out of the dark rail into the canvas. The
+   gradient corner flips under `[dir="rtl"]` (top-right/bottom-right); the
+   cutout is disabled below 760px where the rail is horizontal.
+2. **Interlocking bento L-cutout** — `.bento-l-wrap`: `--radius-xl` shell with a
+   nested `.bento-notch` corner chip painted `--bg-canvas` with an asymmetric
+   radius, for editorial dashboards (Me/Reports).
+3. **Left accent stripe card** — `.stripe-card`: a 4px rounded pill bar inset
+   10px top/bottom at `inset-inline-start: 0`, colored by `--stripe`
+   (`.stripe-{teal,amber,coral,mint,sky,lav}`); for deadlines and event-log rows.
+4. **Connected node map** — `.dep-map` with `.dep-node` (`.dep-current` brand
+   tint, `.dep-blocking` coral, `.dep-cleared` mint, `.dep-downstream` sky) and
+   `.dep-branch` (2px `--border-default` spine + elbow); prerequisites and
+   dependents hang off the current card.
+
+### Other screens
+
+- **Dialogs** — native `<dialog>`, `--bg-surface`/`--radius-xl`/`--shadow-float`;
+  backdrop dim + 2px blur; `body:has(dialog[open])` locks scroll. Wide variants:
+  `.brief-dialog` 760, `.assistant-panel` 840, `.card-sheet` `min(980px, 94vw)`
+  (right-anchored drawer). A toast raised while a modal is open is mirrored into
+  that dialog's inline `.feedback` — the top layer paints over the toast stack.
+- **Thread** — bubbles on `--bg-surface-subtle` with a flattened leading corner
+  (flips via logical radius under RTL).
+- **Assistant** — `.chat-welcome` sparkle in `--accent-amber`; assistant bubbles
+  on `--bg-surface-subtle`; `.markdown` code/pre on subtle; `.citation` mono
+  chips; `.proposal-panel` subtle shell with brand border, `.proposed-card`
+  details rows, `.assignment-choice` mono.
+- **Side nav** (`.side-nav`) — brand mark, WORKSPACE group (`.nav-view`s: Board /
+  Me / Team), TOOLS group (`.nav-item`s open dialogs), `.nav-spacer`, then footer
+  (account button + `.theme-toggle` + `.dir-toggle`). Compact 40px rows are the
+  sanctioned app-chrome exception to the 44px floor (the floor governs page
+  content). Top-of-rail slot above WORKSPACE is reserved for the environments
+  switcher (v2). ✦ collapses the rail (state in localStorage, aria-expanded).
+  The rail is `border-inline-end`-separated and swaps to the end side under RTL.
+- **Dashboard** (`.dash`) — `.dash-top` bento (profile head, skill chips, KPI
+  strip), two columns ≥1080px (3fr/2fr). `.kpi` tabular figures;
+  `.kpi-attention` (Butter) marks a human must act; `.kpi-hero` (brand fill) is
+  the solid-block highlight. `.dash-block` rows are buttons deep-linking card
+  dialogs / Plan with AI; `.move-next` and `.row-btn` (`.row-approve` mint,
+  `.row-discard` muted) inline-edit through the same validated endpoints;
+  `.inline-reply` opens a composer under a row.
+- **Team workspace** — `.team-workspace` / `.team-shell` bento canvas: a
+  `.team-head` (eyebrow, display title, plural subtitle, Manage people + New
+  team board), a `.team-overview` two-column band, then the full-width
+  `.directory-panel`. `.team-board-grid` holds `.team-board-card`s: title +
+  description, a pastel `.role-strip` (`is-owner` lav, `is-leader` butter,
+  `is-member` sky), a three-up `.team-board-stats` (members / active cards /
+  overdue, coral when attention), an overlapping `.avatar-stack`, and a
+  bottom action row (Edit / Join code / Members). `.team-pulse-panel` carries
+  `.pulse-kpi` numbers and `.pulse-workload` rows.
+- **Directory** — `.directory-controls` (board scope select, search, `.segmented`
+  Grid | List). `.directory-grid` is 4 columns → 3 → 2 → 1; `.directory-card`
+  shows avatar, name, `@handle`, `.role-pill`, top skills, and a numeric footer
+  (Ready | Building | Done for owners/leaders, Open | Done for members).
+  `.directory-list` rows add a `.role-select` (owner-only Member ↔ Leader),
+  active-card count, account pill (Active / Invited / Pending / Profile only),
+  and Edit skills / Remove. Clicking either view opens the existing split
+  profile dashboard (`setView("me", person_id)`).
+- **People manager + skill editor** — `.people-dialog` (shared by the People
+  nav item and board Members manager) pairs a board select, `@username` /
+  name / skill lookup (`.people-result`), a `.join-code-hint`, and legacy
+  invite rows. `.skills-dialog` toggles **Use global profile skills** vs
+  **Customize for this team/project**; the custom list lives in
+  `member_profiles` and shows as an `.override-badge` ("Custom" / "Custom for
+  board"). Reset is a DELETE, never a copy-back. No new tokens were added —
+  every value comes from the existing palette, spacing and radius scales.
+- **Team boards dialog** — `.teams-dialog` create/join/members modes;
+  `.choose-option` bento cards; `.member-row` roster rows; `.pending-box`
+  Butter approval queue; `.join-code-dialog` shows a rotated code once.
+- **Auth** — split-screen hero (`.auth-brand`) + `.auth-card` (no notch/✕
+  decoration). A `.auth-corner` cluster (`.theme-toggle` + `.dir-toggle`) lets
+  users pick theme + LTR/فارسی before signing in; `setDirection` now sets both
+  `dir` and `lang` on `<html>`. `.auth-seg` toggles **Sign in | Create account**
+  (shown only once an owner exists). Self-serve **Create account** is a vertical
+  2-step stepper: `.stepper`/`.stepper-rail` (soft accent rail), `.reg-steps`
+  progress dots (brand active, mint done), `.field-status` (available →
+  `--accent-mint-ink`, taken → `--accent-coral-ink`), `.username-field` with an
+  `@` `.username-at` prefix (server-side slug is the source of truth; `/auth/
+  check-username` drives the live ✓), `.pwd` + `.pwd-toggle` visibility,
+  `.strength` meter (coral/amber/mint), the generated-avatar `.reg-avatar` +
+  palette `.color-row` (`.swatch-*`, privacy rule: initials only), the `.tag-input`
+  skill chips with `.tag-remove` and dashed `.suggest-chip`s, and a collapsible
+  `.auth-join` `<details>` for an optional team join code. Every class consumes
+  existing tokens only — no new values were added to `:root` for this flow.
 
 ## States & accessibility floor
 
-- Every screen has **four states** (week-5 deck / design law): `data`,
-  `empty` (`.state-empty`, dashed ring + message), `loading`
-  (`.state-loading` with `.skeleton-line` shimmer, `role="status"`), and
-  `error` (`.state-error` with `role="alert"`, short message + a Try again
-  button that re-runs the view loader). `stateView(el, kind, message, retry)`
-  in app.js is the only renderer; views never invent a spinner of their own.
-  The shimmer respects `prefers-reduced-motion`.
-
-- Every interactive target ≥44px; `:focus-visible` 3px `--accent` outline,
-  offset 3px. Do not remove without adding an alternative.
-- Motion is ≤.15s; only shadow/transform/border-color/opacity transition.
-  `prefers-reduced-motion: reduce` disables transitions, animations,
-  transforms and smooth scrolling outright.
-- Empty states (board column, dashboard block, team grid) carry the
-  reference kit's dashed-circle line-art via `::before` (28px dashed
-  `--muted` ring at 55% opacity) — no images, no new tokens.
-- Text that renders user content uses `textContent` or DOMPurify — the
-  middleware laws in `docs/specs/review-checklist.md` apply to UI too.
-- Persian/Arabic correctness (RTL pass) is **open work** — tracked as BUG-5;
-  new components should not assume left-to-right punctuation runs.
-  Direction now has a `.dir-toggle` in the nav footer (LTR / فارسی,
-  persisted in `localStorage`) that sets `dir` on `<html>`: our users read
-  Persian right to left, so layout uses logical properties and flips as a
-  whole (`[dir="rtl"] .workspace` swaps the sidebar to the end side);
-  user-supplied text uses `dir="auto"` so a Persian comment lays out
-  correctly even in the LTR UI. Vazirmatn font is still pending.
+- Every screen has **four states** via `stateView()` only: `data`, `empty`
+  (`.state-empty` / `.column-empty` dashed `--text-muted` ring, 28px, 55% opacity),
+  `loading` (`.state-loading` with `.skeleton-line` shimmer on `--bg-surface-hover`,
+  `role="status"`), and `error` (`.state-error` coral border, `role="alert"`,
+  message + Try-again). Shimmer and lift respect `prefers-reduced-motion`.
+- Every interactive target ≥44px in page content; `:focus-visible` 3px
+  `--border-focus` outline; brand fills always pair with `--brand-on-primary`.
+- RTL: layout uses logical properties throughout and flips as a whole; user text
+  uses `dir="auto"` (plaintext bidi). `.dir-toggle` LTR / فارسی sets `dir` on
+  `<html>`, persisted in localStorage; Vazirmatn activates on `[dir="rtl"]`.
+  Persian correctness remains tracked as BUG-5.
+- Text that renders user content uses `textContent` or DOMPurify — the middleware
+  laws in `docs/specs/review-checklist.md` apply to UI too.
 
 ## Extensions
 
-To add anything: PR touches `styles.css` token block + this file + a line in
-`PROJECT-KNOWLEDGE.md` §9 if there is a numeric limit involved. The reviewer
-agent (and the OWASP checklist's design rows) treat an undocumented value as
-a review finding.
+To add anything: PR touches the `:root` **and** `[data-theme="dark"]` token
+blocks in `styles.css` + this file + a line in `PROJECT-KNOWLEDGE.md §9` if there
+is a numeric limit involved, and bumps the `?v=` cache-buster in `index.html`.
+The reviewer agent (and the OWASP checklist's design rows) treat an undocumented
+value as a review finding.

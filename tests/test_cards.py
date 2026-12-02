@@ -378,3 +378,78 @@ def test_invisible_only_person_name_is_rejected(name):
 
     assert response.status_code == 422
     assert client.get("/api/v1/people").json() == before
+
+
+# -------------------------------------------------------------- deadlines
+
+def test_create_card_with_due_date():
+    response = client.post("/api/v1/cards",
+        json={"title": "Ship it", "goal": "Deadline test", "due_date": "2026-12-12"})
+    assert response.status_code == 201, response.text
+    assert response.json()["due_date"] == "2026-12-12"
+
+
+def test_create_card_due_date_defaults_none():
+    response = client.post("/api/v1/cards", json={"title": "No deadline", "goal": "G"})
+    assert response.status_code == 201
+    assert response.json()["due_date"] is None
+
+
+def test_update_and_clear_due_date():
+    client.post("/api/v1/cards", json={"title": "Card", "goal": "G"})
+    assert client.patch("/api/v1/cards/1", json={"due_date": "2026-12-12T09:00"}).json()["due_date"] == "2026-12-12T09:00"
+    # clearing sends null explicitly and is allowed
+    assert client.patch("/api/v1/cards/1", json={"due_date": None}).json()["due_date"] is None
+
+
+def test_invalid_due_date_is_422():
+    response = client.post("/api/v1/cards",
+        json={"title": "Card", "goal": "G", "due_date": "not-a-date"})
+    assert response.status_code == 422
+    assert "Deadline" in response.text
+
+
+def test_due_date_is_persisted_and_listed():
+    client.post("/api/v1/cards", json={"title": "Card", "goal": "G", "due_date": "2026-12-12"})
+    listed = client.get("/api/v1/cards").json()
+    assert listed[0]["due_date"] == "2026-12-12"
+
+
+# ------------------------------------------------------------ dependencies
+
+def _two_cards():
+    client.post("/api/v1/cards", json={"title": "First", "goal": "G"})
+    client.post("/api/v1/cards", json={"title": "Second", "goal": "G"})
+
+
+def test_add_and_remove_prerequisites():
+    _two_cards()
+    response = client.patch("/api/v1/cards/2/dependencies", json={"depends_on": [1]})
+    assert response.status_code == 200, response.text
+    assert response.json()["depends_on"] == [1]
+    assert client.get("/api/v1/cards/2").json()["depends_on"] == [1]
+    cleared = client.patch("/api/v1/cards/2/dependencies", json={"depends_on": []})
+    assert cleared.json()["depends_on"] == []
+
+
+def test_dependency_rejects_self_and_duplicates():
+    _two_cards()
+    assert client.patch("/api/v1/cards/2/dependencies", json={"depends_on": [2]}).status_code == 422
+    assert client.patch("/api/v1/cards/2/dependencies", json={"depends_on": [1, 1]}).status_code == 422
+
+
+def test_dependency_rejects_unknown_card():
+    _two_cards()
+    assert client.patch("/api/v1/cards/2/dependencies", json={"depends_on": [999]}).status_code == 404
+
+
+def test_dependency_rejects_cycle():
+    _two_cards()
+    assert client.patch("/api/v1/cards/2/dependencies", json={"depends_on": [1]}).status_code == 200
+    response = client.patch("/api/v1/cards/1/dependencies", json={"depends_on": [2]})
+    assert response.status_code == 409
+    assert "cycle" in response.text.lower()
+
+
+def test_dependency_missing_card_404():
+    assert client.patch("/api/v1/cards/999/dependencies", json={"depends_on": []}).status_code == 404
