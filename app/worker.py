@@ -93,6 +93,9 @@ def revision_tick(board, cfg, *, limit: int = 1) -> list[dict]:
             results.append({"card_id": card_id, "status": "failed", "reason": exc.reason,
                             "pr_url": None, "error": str(exc)})
     return results
+
+
+class _Stopper:
     def __init__(self):
         self.stopped = False
 

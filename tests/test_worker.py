@@ -153,6 +153,15 @@ def test_failed_card_is_parked_and_not_repicked(monkeypatch):
     assert worker.tick(board, CFG, limit=1) == []
 
 
+def test_worker_exposes_main_and_stopper():
+    """Regression: P2 accidentally dropped `class _Stopper`, crashing `python -m app.worker`
+    on startup with NameError. Guard the public entrypoints so it cannot silently vanish."""
+    assert hasattr(worker, "_Stopper")
+    assert callable(worker.main)
+    stopper = worker._Stopper()
+    assert stopper.stopped is False
+
+
 # --- P2: conversation loop (resume on human reply) ------------------------------
 
 def _iso(ts):
