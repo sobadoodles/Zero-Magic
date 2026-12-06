@@ -245,16 +245,20 @@ def test_run_card_success_moves_card_to_checks_and_comments(monkeypatch):
     assert "pull/3" in comments[0]["text"]                    # PR link posted
 
 
-def test_failed_run_never_touches_the_board(monkeypatch):
+def test_failed_run_parks_card_and_does_not_advance(monkeypatch):
+    """P1: a failed run must NOT leave the card in Ready (the worker would re-grab it
+    every tick). It is parked in Building with one failure comment, no PR, no advance."""
     card = _seed_ready_card(9150)
     _install_fakes(monkeypatch, agent=lambda p, wt, cfg: AgentResult(status="failed", reason="timeout"))
-    before = len(storage.comments)
 
     row = runner.run_card(9150, cfg=CFG, card=card, agent_user=AGENT)
 
-    assert row["status"] == "failed"
-    assert storage.cards[9150]["stage"] == "Ready"            # not advanced
-    assert len(storage.comments) == before                     # no comment written
+    assert row["status"] == "failed" and row["reason"] == "timeout"
+    assert storage.cards[9150]["stage"] == "Building"   # parked out of Ready
+    assert row["pr_url"] is None                         # never opened
+    comments = [c for c in storage.comments.values() if c["card_id"] == 9150]
+    assert len(comments) == 1 and "failed" in comments[0]["text"].lower()
+    assert comments[0]["author"] == "Runner Bot"         # authored by the agent identity
 
 
 # --- P3: scoped-token push + agent git identity + token scrubbing ---------------

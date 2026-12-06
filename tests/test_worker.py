@@ -29,6 +29,9 @@ class FakeBoard(runner.BoardClient):
     def writeback(self, card_id, pr_url, summary, cost):
         self.cards[card_id]["stage"] = "Checks"   # state machine advanced
 
+    def fail_card(self, card_id, reason):
+        self.cards[card_id]["stage"] = "Building"  # parked: no longer in list_ready
+
 
 def _fake_io(monkeypatch, ready=("https://github.com/o/r/pull/7", 7)):
     monkeypatch.setattr(runner, "prepare_workspace", lambda cid, cfg: Path("/tmp/w"))
@@ -118,3 +121,19 @@ def test_httpboard_record_run_maps_id_to_run_id(monkeypatch):
     assert captured["m"] == "POST" and captured["p"] == "/api/v1/runner/runs"
     assert captured["b"]["run_id"] == "r1" and "id" not in captured["b"]
     assert captured["b"]["status"] == "passed" and captured["b"]["card_id"] == 3
+
+
+def test_failed_card_is_parked_and_not_repicked(monkeypatch):
+    """P1 regression: a failing run used to leave the card in Ready, so the worker
+    re-picked it every poll. Now fail_card parks it in Building, so it is not re-picked."""
+    _fake_io(monkeypatch)
+    monkeypatch.setattr(runner, "run_agent",
+                        lambda p, wt, cfg: AgentResult(status="failed", reason="timeout"))
+    board = FakeBoard([ready(1)])
+
+    first = worker.tick(board, CFG, limit=1)
+    assert first[0]["status"] == "failed"
+    assert board.cards[1]["stage"] == "Building"
+
+    # Second tick: the failed card is no longer Ready, so nothing to do.
+    assert worker.tick(board, CFG, limit=1) == []

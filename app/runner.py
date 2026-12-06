@@ -441,6 +441,11 @@ def board_writeback(card_id: int, pr_url: str, summary: str, cost: float, agent_
 
 # --- board access abstraction (P4 W1b) ------------------------------------------
 
+def _fail_comment(card_id: int, reason: str) -> str:
+    return (f"🤖 Agent run failed ({reason or 'unknown'}). Card #{card_id} parked in "
+            f"Building with no PR opened — move it back to Ready to retry.")
+
+
 class BoardClient:
     """How the runner reads the board and records its result. Two impls: LocalBoard (the
     CLI/tests, in-process against the snapshot store) and HttpBoard (the poll worker, a
@@ -452,6 +457,7 @@ class BoardClient:
     def record_run(self, row): raise NotImplementedError
     def active_run_exists(self, card_id): raise NotImplementedError
     def writeback(self, card_id, pr_url, summary, cost): raise NotImplementedError
+    def fail_card(self, card_id, reason): raise NotImplementedError
 
 
 class LocalBoard(BoardClient):
@@ -477,6 +483,20 @@ class LocalBoard(BoardClient):
     def writeback(self, card_id, pr_url, summary, cost):
         if self.agent_user is not None:
             board_writeback(card_id, pr_url, summary, cost, self.agent_user)
+
+    def fail_card(self, card_id, reason):
+        """Park a failed card in Building + one failure comment, so the worker won't
+        re-grab it every tick. Only acts when a write-back identity exists."""
+        if self.agent_user is None:
+            return
+        from app import cards, storage
+        from app.schemas import CardStage, CardStageUpdate, CommentCreate
+        with storage.transaction():
+            card = storage.cards.get(card_id)
+            if card and card.get("stage") == "Ready":
+                cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.BUILDING))
+            cards.add_comment(card_id, CommentCreate(text=_fail_comment(card_id, reason)),
+                              user=self.agent_user)
 
 
 class HttpBoard(BoardClient):
@@ -524,6 +544,14 @@ class HttpBoard(BoardClient):
         self._request("POST", f"/api/v1/cards/{card_id}/comments",
                       {"text": _pr_comment(card_id, pr_url, summary, cost)})
 
+    def fail_card(self, card_id, reason):
+        # Only move out of Ready if it is still there (do not stomp a Checks/Validation card).
+        card = self.get_card(card_id)
+        if card and card.get("stage") == "Ready":
+            self._request("PATCH", f"/api/v1/cards/{card_id}/stage", {"stage": "Building"})
+        self._request("POST", f"/api/v1/cards/{card_id}/comments",
+                      {"text": _fail_comment(card_id, reason)})
+
 
 # --- orchestration --------------------------------------------------------------
 
@@ -566,6 +594,7 @@ def run_card(card_id: int, *, cfg: RunnerConfig | None = None, card: dict | None
         result = run_agent(prompt, wt_dir, cfg)
 
         if result.status == "failed":
+            board.fail_card(card_id, result.reason)
             return _finish(board, run_id, card_id, created, result, cfg.base,
                            status="failed", reason=result.reason)
         head = commit_and_push(wt_dir, card, cfg)
@@ -574,6 +603,7 @@ def run_card(card_id: int, *, cfg: RunnerConfig | None = None, card: dict | None
         return _finish(board, run_id, card_id, created, result, cfg.base,
                        status="passed", head_sha=head, pr_url=pr_url, pr_number=pr_number)
     except RunnerError as exc:
+        board.fail_card(card_id, exc.reason)
         return _finish(board, run_id, card_id, created, result, cfg.base,
                        status="failed", reason=exc.reason, error=str(exc))
     finally:
