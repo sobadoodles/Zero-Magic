@@ -15,7 +15,8 @@ and assignment through a controlled development workflow.
 
 ## Out of scope
 - Frontend
-- Database and persistence
+- Database for cards, comments, and users (preferences are persisted in
+  SQLite since card #45)
 - Authentication and full user management
 - Automated coding-agent runner
 - Deployment
@@ -71,6 +72,8 @@ verify CI results, pull requests, merges, or human approval.
 - DELETE /api/v1/cards/{card_id}
 - POST   /api/v1/cards/{card_id}/comments
 - GET    /api/v1/cards/{card_id}/comments
+- GET    /api/v1/preferences
+- PUT    /api/v1/preferences
 
 The general card-update endpoint cannot change the stage.
 Stage changes must use the dedicated endpoint.
@@ -84,6 +87,11 @@ Stage changes must use the dedicated endpoint.
 - 422: request data is invalid
 
 ## Storage limitations
-Data is lost when the application restarts.
-Use one application process while storage is in memory.
+Cards and comments are held in memory and are lost when the application
+restarts. Use one application process while that storage is in memory.
 Deleting a card also deletes its comments.
+
+Preferences are an exception (card #45): they are persisted in a SQLite
+`preferences` table at `data/zero_magic.sqlite3` (override with the
+ZERO_MAGIC_DB environment variable) and survive server restarts.
+Endpoints: GET and PUT `/api/v1/preferences`.
