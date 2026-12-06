@@ -13,6 +13,7 @@ class FakeBoard(runner.BoardClient):
     def __init__(self, cards):
         self.cards = {c["id"]: c for c in cards}
         self.runs = {}
+        self.comments = {}
 
     def get_card(self, card_id):
         return self.cards.get(card_id)
@@ -31,6 +32,19 @@ class FakeBoard(runner.BoardClient):
 
     def fail_card(self, card_id, reason):
         self.cards[card_id]["stage"] = "Building"  # parked: no longer in list_ready
+
+    def get_runs(self, card_id):
+        return sorted([r for r in self.runs.values() if r["card_id"] == card_id],
+                      key=lambda r: r.get("created_at") or 0, reverse=True)
+
+    def all_runs(self):
+        return sorted(self.runs.values(), key=lambda r: r.get("created_at") or 0, reverse=True)
+
+    def get_comments(self, card_id):
+        return self.comments.get(card_id, [])
+
+    def agent_user_id(self):
+        return 99  # the agent's identity; any comment with a different user_id is "human"
 
 
 def _fake_io(monkeypatch, ready=("https://github.com/o/r/pull/7", 7)):
@@ -137,3 +151,73 @@ def test_failed_card_is_parked_and_not_repicked(monkeypatch):
 
     # Second tick: the failed card is no longer Ready, so nothing to do.
     assert worker.tick(board, CFG, limit=1) == []
+
+
+# --- P2: conversation loop (resume on human reply) ------------------------------
+
+def _iso(ts):
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+
+
+def _prior_run(card_id=1, session="ses_1"):
+    return {"id": "old", "card_id": card_id, "session_id": session, "branch": f"card/{card_id}",
+            "base": "master", "pr_url": "https://github.com/o/r/pull/5", "pr_number": 5,
+            "status": "passed", "created_at": 90.0, "finished_at": 100.0, "cost": 0.01}
+
+
+def test_resume_card_reuses_session_and_existing_pr(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(runner, "prepare_resume_workspace", lambda cid, cfg: Path("/tmp/w"))
+    def fake_agent(prompt, wt, cfg, session=None):
+        seen["session"] = session
+        return AgentResult(status="passed", summary="revised", session_id=session, cost=0.03)
+    monkeypatch.setattr(runner, "run_agent", fake_agent)
+    monkeypatch.setattr(runner, "commit_and_push", lambda wt, card, cfg: seen.setdefault("pushed", True) or "head2")
+    board = FakeBoard([])
+    board.runs["old"] = _prior_run()
+
+    row = runner.resume_card(1, board, CFG, reply="please add tests")
+
+    assert seen["session"] == "ses_1"               # resumed the same opencode session
+    assert seen["pushed"] is True                    # pushed to the same branch (PR updates)
+    assert row["status"] == "passed" and row["pr_number"] == 5 and row["pr_url"].endswith("/pull/5")
+    assert board.runs[row["id"]]["session_id"] == "ses_1"   # new run recorded
+
+
+def test_resume_card_without_prior_session_refuses():
+    board = FakeBoard([])
+    with pytest.raises(RunnerError):
+        runner.resume_card(1, board, CFG, reply="hello")
+
+
+def test_pending_replies_detects_human_after_run_not_agent():
+    board = FakeBoard([])
+    board.runs["old"] = _prior_run()
+    board.comments[1] = [
+        {"text": "agent summary", "user_id": 99, "created_at": _iso(110)},  # agent's own (skip)
+        {"text": "please fix the failing test", "user_id": 7, "created_at": _iso(120)},  # human
+    ]
+    assert worker.pending_replies(board) == [(1, "please fix the failing test")]
+
+
+def test_pending_replies_ignores_agent_only_and_older_comments():
+    board = FakeBoard([])
+    board.runs["old"] = _prior_run()
+    board.comments[1] = [{"text": "agent note", "user_id": 99, "created_at": _iso(120)},
+                         {"text": "old human", "user_id": 7, "created_at": _iso(50)}]  # before run
+    assert worker.pending_replies(board) == []
+
+
+def test_revision_tick_resumes_pending_reply(monkeypatch):
+    called = []
+    monkeypatch.setattr(runner, "resume_card",
+                        lambda cid, board, cfg, reply: called.append((cid, reply)) or
+                        {"card_id": cid, "status": "passed", "pr_url": "x"})
+    board = FakeBoard([])
+    board.runs["old"] = _prior_run()
+    board.comments[1] = [{"text": "revise it", "user_id": 7, "created_at": _iso(120)}]
+
+    worker.revision_tick(board, CFG, limit=1)
+
+    assert called == [(1, "revise it")]
