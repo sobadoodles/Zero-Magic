@@ -15,7 +15,8 @@ and assignment through a controlled development workflow.
 
 ## Out of scope
 - Frontend
-- Database and persistence
+- Database and persistence — except preferences, which are now
+  persisted in SQLite (see "Preferences persistence" below)
 - Authentication and full user management
 - Automated coding-agent runner
 - Deployment
@@ -84,6 +85,23 @@ Stage changes must use the dedicated endpoint.
 - 422: request data is invalid
 
 ## Storage limitations
-Data is lost when the application restarts.
+Except for preferences (see below), the planned card and
+comment data is lost when the application restarts.
 Use one application process while storage is in memory.
 Deleting a card also deletes its comments.
+
+## Preferences persistence (Card #45)
+Preferences survive server restarts. They are stored in a
+file-based SQLite database (`preferences.db` by default, or the
+`PREFS_DB_PATH` environment variable) in the `preferences` table,
+which keeps each setting as `key`, `value_json`, and `updated_at`.
+Any JSON value is supported, including `null`.
+
+- GET    /api/v1/preferences        — list all preferences
+- GET    /api/v1/preferences/{key}  — one preference, 404 if absent
+- PUT    /api/v1/preferences/{key}  — create or overwrite (body: {"value": ...})
+- DELETE /api/v1/preferences/{key}  — remove; 204, or 404 if absent
+
+Response rules for preferences reuse the codes above: 200, 204,
+404, and 422 (invalid body or key longer than 128 characters).
+The database file and table are created automatically on first use.
