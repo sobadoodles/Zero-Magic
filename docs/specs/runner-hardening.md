@@ -24,6 +24,15 @@ untouched" contract; that test is updated to encode the new contract instead.
   (id already stored on the run), in the same worktree, push a fixup, update the PR.
 - Live run status on the card, backed by `GET /api/v1/runner/runs`.
 
+**Verified live 7 Dec 2026:** card 57 ran to PR #9 (`resume v1`), a human comment asked for
+`v2` plus a notes file, and `python -m app.worker --resume 57 --reply "…"` resumed session
+`ses_daed74075f…` and pushed a second commit to the **same** branch `card/57` — PR #9 updated
+in place (2 commits, revised content), no new PR, card stayed in `Checks`, and `runner_runs`
+holds both runs under one session id. PR, branch and the self-test card were removed after.
+Note: the resume prompt tells the agent to *commit* but not push — P4 denies agent `git push`;
+the wrapper pushes. The drawer's "Agent runs" panel was browser-verified on card 45 (PASSED
+badge + PR #7 link, no JS errors).
+
 ## P3 — Identity & merge safety
 - Turn on branch protection for `master` so the agent can push+PR but not merge.
 - Dedicated bot GitHub account/token for `RUNNER_AGENT_TOKEN` (least privilege, not the owner).
@@ -57,6 +66,9 @@ untouched" contract; that test is updated to encode the new contract instead.
 carries the deny-list with project config disabled and still no secrets, and one **live** run
 completes a real card with the policy in place (proving the config is accepted, not silently
 breaking every run). The "planted instruction actually gets denied" proof is the P5 experiment.
+
+**Status 7 Dec 2026: done** — 6 new tests, and card 56 ran live under the policy to PR #8 with
+exactly the requested one-file diff (cleaned up after). Denial itself is proven in P5.
 
 ## P5 — Isolation & docs
 - Container-per-run, or an honest ADR recording worktree+env-stripping as the prototype
