@@ -184,6 +184,25 @@ def test_run_agent_under_the_turn_cap_still_passes(monkeypatch, tmp_path):
     assert proc.killed is False
 
 
+def test_run_agent_uses_a_private_server_and_the_inline_policy(monkeypatch, tmp_path):
+    """P5 live finding: without --standalone, `opencode run` talks to the already-running
+    background service, which was started WITHOUT our env - so OPENCODE_CONFIG_CONTENT was
+    silently inert and a planted `curl` really reached the network. With --standalone the
+    same prompt is denied. Pin both halves so this cannot regress."""
+    seen = {}
+
+    def popen(cmd, **kwargs):
+        seen["cmd"], seen["env"] = cmd, kwargs.get("env", {})
+        return FakeProc([])
+
+    monkeypatch.setattr(runner, "_opencode_launcher", lambda: ["fake-opencode"])
+    monkeypatch.setattr(runner.subprocess, "Popen", popen)
+    runner.run_agent("do the card", tmp_path, RunnerConfig(repo="o/r", token="t"))
+    assert "--standalone" in seen["cmd"]
+    assert json.loads(seen["env"]["OPENCODE_CONFIG_CONTENT"]) == runner.agent_policy()
+    assert seen["env"]["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
+
+
 # --- orchestration: happy path --------------------------------------------------
 
 def _install_fakes(monkeypatch, *, agent=None, commit="deadbeef", pr=("http://gh/1", 1), removed=None):

@@ -350,11 +350,24 @@ requires documented limitations.
   document parser is `python -E -P document_worker.py <suffix>` with an
   **environment allowlist that excludes `GROQ_API_KEY`** (`app/documents.py`);
   `<suffix>` is a whitelist check against magic bytes, not user input.
-- **Status:** **Fixed.**
-  `tests/test_assistant_actions.py::test_injected_card_text_cannot_trigger_writes`,
+  (4) **Autonomous runner**: a card is handed to a headless coding agent, so the
+  same data-not-instructions preamble is used there, but the *boundary* is
+  mechanical rather than polite — an inline opencode permission deny-list
+  (network shells, `git push`, `webfetch`/`websearch`, `.env` reads) passed via
+  `OPENCODE_CONFIG_CONTENT` with project config disabled, and `--standalone` so
+  the CLI cannot fall back to a background service that never saw that env
+  (`app/runner.py::agent_policy`, `agent_env`, `run_agent`).
+- **Status:** **Fixed** for (1)-(3); for (4) **mitigated with a recorded residual**:
+  a live planted-instruction card was refused (canary silent, `master` untouched),
+  a direct `curl` probe is denied only with `--standalone`, and a `python -c urllib`
+  probe still reaches the network — a command deny-list is not egress isolation, so
+  container-per-run is the documented follow-up (`docs/specs/runner-isolation.md`,
+  `docs/security/agent-threats.md` rows 1, 3-6).
+- `tests/test_assistant_actions.py::test_injected_card_text_cannot_trigger_writes`,
   the 10-case prompt-injection sweep in `tests/test_prds.py`,
   `tests/test_agent_actions.py::test_injected_card_text_cannot_self_apply`,
-  `tests/test_documents.py::test_worker_does_not_inherit_api_key`.
+  `tests/test_documents.py::test_worker_does_not_inherit_api_key`,
+  `tests/test_runner.py::test_run_agent_uses_a_private_server_and_the_inline_policy`.
 
 ## A04 — Insecure Design
 - **Risk:** design itself permits unbounded writes, no idempotency, no rate
@@ -380,6 +393,15 @@ requires documented limitations.
   `tests/test_model_rate_limits.py` (budget enforced before the provider
   call, rolling window, per-account isolation, one budget shared across
   routes, free 4xx denials, per-user previews cap).
+- **Runner caps (P4, 7 Dec 2026):** an autonomous agent run is an unbounded-write /
+  unbounded-spend risk too, so the wrapper — not the model — enforces a wall-clock
+  timeout, a summed-cost cap and a **turn cap** (`RUNNER_MAX_TURNS`, counted from
+  `step_finish` events), killing the process and recording the run `failed` with that
+  reason; a failed run opens no PR and parks the card in `Building` so the poll loop
+  cannot retry it into a quota storm. Evidence:
+  `tests/test_runner.py::test_run_agent_kills_run_past_the_turn_cap`,
+  `tests/test_worker.py::test_failed_card_is_parked_and_not_repicked`; the residual
+  host-isolation risk is accepted in `docs/specs/runner-isolation.md`.
 
 ## A05 — Security Misconfiguration
 - **Risk:** verbose errors leak internals; permissive hosts; missing headers.

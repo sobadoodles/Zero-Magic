@@ -23,6 +23,11 @@ Last update: 7 Dec 2026, Phase 1 "design system + shell" landed.
 | Dashboard feeds: GET /assistant/proposals, GET /people/{id}/comments | `ed985ba` |
 | Phase 0 — Boards, reusable Teams, automatic directory, board invites, "most handled", `work_type` | `c768baa` (`feat/boards-p2-scoping`) |
 | Phase 1 — design-system + shell pass: `--backdrop` token, 44px primary chrome, mobile rail fix, sanctioned compact exceptions | `feat/boards-p2-scoping` |
+| Runner P1 — failed run parks in `Building`, no retry storm | `641e5cc` |
+| Runner P2 — resume-on-reply (live-verified: same PR, 2nd commit) + card "Agent runs" panel (browser-verified) | `071729f`, `2748249` |
+| Runner P3 — scoped-token push + dedicated bot account helper (branch protection on `master` still a GitHub setting) | `2d06e48`, `5deb52c` |
+| Runner P4 — wrapper-enforced turn cap + inline network/push deny-list | `8e8cfba` |
+| Runner P5 — isolation ADR + 14-row threat list + live planted-instruction experiments (incl. the `--standalone` fix and the `python urllib` residual) | this commit: `docs/specs/runner-isolation.md`, `docs/security/agent-threats.md` |
 
 ## 🔨 In progress
 

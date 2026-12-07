@@ -260,7 +260,7 @@ def run_agent(prompt: str, wt_dir: Path, cfg: RunnerConfig, *, session: str | No
     """
     from app import storage
 
-    cmd = _opencode_launcher() + ["run", prompt, "--format", "json", "--auto", "--archived"]
+    cmd = _opencode_launcher() + ["run", prompt, "--format", "json", "--auto", "--archived", "--standalone"]
     if cfg.model:
         cmd += ["--model", cfg.model]
     if session:
