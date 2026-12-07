@@ -1,0 +1,99 @@
+# Internship plan vs the build (7 Dec 2026)
+
+Source: `Zero Magic Internship Plan.html` (45 days, 100-point capstone rubric).
+Status legend: **✅** built and verified · **🟡** partially there / evidence to finish ·
+**🔶** deliberate deviation, documented · **⬜** not done.
+
+Two **structural substitutions** to say out loud in the defense, both pre-existing decisions:
+**GitHub + opencode** instead of Gitea + Claude Code/`tea`, and **SQLite + vanilla-JS SPA**
+instead of PostgreSQL + Vue 3/TypeScript. Everything below is scored against the *intent* of
+the deliverable, with the deviation named where it costs rubric points.
+
+## Weeks 1–2 — Git, agents, cards API
+
+| Day | Deliverable | Status | Evidence / gap |
+|---|---|---|---|
+| 1 | Repo, 8+ commits, a revert, a pull | ✅ (GitHub) | Long conventional-commit history on `sobadoodles/Zero-Magic` |
+| 2 | Merged PR with a hand-resolved conflict + stash | 🟡 | Six-branch integration `398a46c` reconciled real drift; the stash anecdote is yours to tell |
+| 3 | `architecture.md`: lifecycle, endpoints, stages | ✅ | `architecture.md`, `PROJECT-KNOWLEDGE.md` (55 ops) |
+| 4 | OWASP checklist | ✅ | `architecture.md` "Security — OWASP Top 10 applied", mapped to the 2025 list |
+| 5 | Both rules files + spec-driven changes + tool note | ✅ | `AGENTS.md`, `CLAUDE.md`, `SKILLS.md`, `docs/specs/*` |
+| 6 | Reviewed card specs | ✅ | `docs/specs/create-card.md`, `comments.md`, `agent-runner.md` |
+| 7 | Test plan + three bug reports | 🟡 | BUG-1…12 in `docs/backlog.md`; **no standalone test-plan doc** (shared with Day 41) |
+| 8 | Two written reviews + committed checklist | 🟡 | `docs/specs/review-checklist.md`; written PR reviews still thin |
+| 9 | Cards API: `/docs`, 422, 409, reviewed PR | ✅ | `app/cards.py`, `app/domain/card_state.py`; PR #1 is open, not merged |
+| 10 | Green suite, comments + assignment test-first | ✅ | 455 backend tests, zero network |
+| 11 | One-page "how an LLM works" + token/cost table | 🟡 | Cost data is tracked per run; the explainer page is not its own doc |
+| 12 | Two-model fallback script + comparison + similarity ranking | ✅ | `scripts/try_model.py`, `MODELS` fallback in `app/llm.py`, `scripts/search_semantic.py` |
+| 13 | <150-line agent that explains a failing test | 🟡 | `app/assistant.py` is far bigger; no minimal teaching agent |
+| 14 | PRD → typed draft cards in Spec | ✅ | `app/prds.py`, `docs/specs/prd-breakdown.md` |
+| 15 | Breakdown eval report, before/after | 🟡 | Only `eval/day19/` exists — **no Day-15 breakdown eval report** |
+| 16 | Ingestion → clean labelled chunks | ✅ | `scripts/ingest_documents.py`, `app/documents.py` |
+| 17 | CLI answerer with citations + observed failures | ✅ | `scripts/answer_questions.py` |
+| 18 | Documents via API, cards cite sources | ✅ | `app/knowledge.py`, `source_passages` on cards |
+| 19 | Groundedness eval report | ✅ | `eval/day19/eval_report.md`, `scripts/run_day19_evals.py` |
+| 20 | Assistant that acts, preview → confirm | ✅ | The core design law: account-bound, expiring preview → approval → idempotent receipt |
+
+## Weeks 3–4 — Architecture, database, state machine
+
+| Day | Deliverable | Status | Evidence / gap |
+|---|---|---|---|
+| 21 | Written backend critique | ✅ | `docs/architecture-critique.md` |
+| 22 | Component diagram + card path + 4 ADRs | ✅ | Six ADRs in `architecture.md` |
+| 23 | Three-tier refactor, same tests | ✅ | `app/` routers → services → storage |
+| 24 | PostgreSQL persistence | 🔶 | **SQLite + WAL** instead; the Postgres branch is documented, not taken |
+| 25 | DI + fully tested state machine | ✅ | `app/domain/card_state.py` is pure, I/O-free, exhaustively tested |
+
+## Weeks 5–6 — Frontend, identity, deployment
+
+| Day | Deliverable | Status | Evidence / gap |
+|---|---|---|---|
+| 26 | Vue 3 + TS, two routes | 🔶 | Vanilla-JS SPA (`frontend/app.js`), many views, no framework |
+| 27 | Roles × permissions table | ✅ | `docs/auth-model.md` |
+| 28 | Board UI | ✅ | Real board, Me/Team views, design system in `design.md` |
+| 29 | Generated API client + stores; fails to compile on drift | ⬜ | **No generated TypeScript client.** Only `docs/frontend-api-guide.md` + the CI cache-buster guard |
+| 30 | Login; an agent token cannot move to Done | ✅ | Cookie + Bearer paths, role matrix tests |
+| 31 | SSH keys + self-restarting service | ⬜ | No server deployment (localhost prototype) |
+| 32 | Deployment diagram | 🟡 | Topology is described in `docs/specs/worker-and-deployment.md`; no single diagram |
+| 33 | Three images running locally | 🟡 | `Dockerfile` + `compose.yaml` (web + worker) written, **never built** — no Docker here |
+| 34 | `compose up` at an `https://` address | ⬜ | Not deployed; TLS is the recorded localhost exception |
+| 35 | Required green check on every PR | 🟡 | **CI is green on PR #13** (pytest, bandit, pip-audit, gitleaks, frontend guard) — but not *required* until `master` is protected |
+
+## Weeks 7–8 — Agent runner, validation, delivery
+
+| Day | Deliverable | Status | Evidence / gap |
+|---|---|---|---|
+| 36 | One function: card id + harness → typed result + draft PR | ✅ | `app/runner.py::run_card` (+ `AgentResult`); harness is opencode only, no second harness name |
+| 37 | Runner threat list with guardrails | ✅ | `docs/security/agent-threats.md` (14 rows) |
+| 38 | Ready → PR with no human involved | ✅ | Proven live repeatedly; also from the site's **Run agent** button |
+| 39 | A passing test per guardrail | 🟡 | Most rows have tests; two are honestly open (host shell authority, supply-chain installs) — see `docs/specs/runner-isolation.md` |
+| 40 | Human comment → revised PR | ✅ | Live-verified: same session, second commit on the same PR. **UI reply→resume still needs the worker running** |
+| 41 | Whole-funnel test plan + gaps + bugs filed | 🟡 | 455 tests + 5 browser checks; the written plan is missing |
+| 42 | CI status + per-criterion review on each Checks card | ⬜ | **Reviewer agent not built.** Cards show the run/PR, not CI status or a review |
+| 43 | Reviewer eval report + one-page validation policy | ⬜ | Not started |
+| 44 | Dogfood a feature through the funnel, human-passed on a validation screen | ⬜ | **No validation screen** (Checks → Validation is a manual stage move today) |
+| 45 | Demo + defense | ⬜ | Everything is demoable; the defense script itself is not written |
+
+## Rubric read (100 points)
+
+| Block | Pts | Where I stand |
+|---|---|---|
+| Agent runner & guardrails | 25 | **Strong.** Card→PR live, isolation ADR, scoped bot token, caps, clean failure states, in-app trigger. Residual: container-per-run |
+| Architecture & type safety | 20 | **Good except type safety.** ADRs + three tiers + state machine are real; the *generated TypeScript client* is missing and the frontend is JS by decision |
+| QA, review & evals | 20 | **Weakest block.** 455 tests + green CI + day-19 evals, but **no reviewer agent, no per-criterion review, no reviewer evals, no test-plan doc** |
+| Explainability & defense | 20 | **Good material.** Live funnel demo works end to end; the defense script and line-by-line notes are unwritten |
+| Git discipline, security & deployment | 15 | **Half.** Readable history, branch per card, OWASP review with no open high-severity findings. **Missing: protected `master` (one settings click) and Compose-over-HTTPS deployment** |
+
+## The shortest path to the remaining points
+
+1. **Day 42 + 43 + 44 (the reviewer agent and the validation screen).** Biggest single gap:
+   CI status on the card, a per-acceptance-criterion review posted by a *different* agent than
+   the builder, a validation screen where a human passes or sends back, and a reviewer eval
+   report + one-page validation policy.
+2. **Deployment (Days 31–34).** Build the images on a Docker machine, `compose up` behind
+   Nginx/Caddy + Certbot, add the deployment diagram.
+3. **Branch protection on `master`** — makes Day 35's "required green check" true.
+4. **Written artifacts (Days 7/41, 11, 15, 43).** Test plan, LLM explainer, breakdown eval
+   report, validation policy — cheap, and they are exactly what a defense asks for.
+5. **Generated TypeScript client (Day 29).** Optional given the JS frontend decision; if
+   skipped, say so explicitly and show the CI contract guard instead.
