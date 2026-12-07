@@ -1,0 +1,13 @@
+# Gitleaks configuration for Zero Magic CI (.github/workflows/ci.yml).
+#
+# The first real scan reported 10 "passwords", all of them THROWAWAY credentials
+# in the offline test fixtures (for example PASSWORD = "test-passphrase-12345" in
+# tests/test_api_tokens.py, and the owner/member sign-up payloads). Those accounts
+# exist only inside each test's temporary SQLite file; they are not real users and
+# never reach a deployed system. Real secrets live in .env, which is gitignored.
+#
+# Scope the allowlist to tests/ only: application code, scripts and docs are still
+# scanned, so a genuine key pasted anywhere else still fails the build.
+[allowlist]
+description = "Dummy credentials used by the offline test fixtures"
+paths = ['''^tests/''']
