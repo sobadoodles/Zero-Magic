@@ -66,7 +66,7 @@ with sync_playwright() as p:
     # on the RIGHT with a full-width main — a wrong override once made this
     # technically-x-ordered but visually broken.
     page.click("#nav-open")
-    page.locator('[data-dir="rtl"]').click()
+    page.locator('.side-nav [data-dir="rtl"]').click()
     nav = page.eval_on_selector(".side-nav", "el => ({x: el.getBoundingClientRect().x, w: el.getBoundingClientRect().width})")
     mainw = page.eval_on_selector(".app-main", "el => el.getBoundingClientRect().width")
     print("rtl nav:", nav, "main width:", round(mainw))
@@ -74,7 +74,7 @@ with sync_playwright() as p:
     page.click("#nav-collapse")
     assert page.locator(".side-nav").is_hidden()
     page.click("#nav-open")
-    page.locator('[data-dir="ltr"]').click()
+    page.locator('.side-nav [data-dir="ltr"]').click()
 
     assert not errors, errors
     print("NAV COLLAPSE CHECK PASSED")

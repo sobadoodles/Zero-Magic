@@ -42,10 +42,14 @@ with sync_playwright() as p:
     page.fill("#card-goal", "Reply from the Me dashboard")
     page.click("#create-dialog button[type=submit]")
     page.wait_for_selector(".board-card", timeout=10000)
-    # The app opens the fresh card's details dialog itself; dismiss it.
-    page.keyboard.press("Escape")
-    page.wait_for_timeout(250)
-    assert page.evaluate("() => !document.getElementById('details').open")
+    # The app opens the fresh card's drawer itself (async); close it via its own
+    # close button once it appears, rather than racing it with Escape.
+    try:
+        page.wait_for_selector("#card-drawer[open]", timeout=5000)
+        page.locator("#card-drawer [data-close]").first.click()
+    except Exception:
+        pass
+    page.wait_for_function("() => !document.getElementById('card-drawer').open")
     cards_r = page.evaluate("async () => (await (await fetch('/api/v1/cards')).json())")
     cid = cards_r[-1]["id"]
     person_id = page.evaluate("async () => (await (await fetch('/api/v1/auth/me')).json()).person_id")
@@ -58,8 +62,8 @@ with sync_playwright() as p:
 
     # Me view: reply affordance on the card row.
     page.locator('.nav-view[data-view="me"]').click()
-    page.wait_for_selector("#me-content .dash-row")
-    row = page.locator("#me-content .dash-row-wrap", has_text="Ship inline reply")
+    page.wait_for_selector("#me-content .card-row")
+    row = page.locator("#me-content .card-row", has_text="Ship inline reply")
     row.get_by_role("button", name="Reply on Ship inline reply").click()
     page.wait_for_selector("#me-content .inline-reply textarea")
     page.fill("#me-content .inline-reply textarea", "Replied straight from the dashboard.")
@@ -75,7 +79,7 @@ with sync_playwright() as p:
     assert "Replied straight from the dashboard" in body, body[:400]
 
     # Approval block renders its honest empty state (no dead buttons).
-    assert "Nothing pending" in body
+    assert "Nothing waiting" in body
 
     # Toggle: after the reply, renderMe() rebuilt the row with no open form.
     # Opening Reply shows the form; opening it again collapses it.

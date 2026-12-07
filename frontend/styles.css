@@ -359,6 +359,12 @@ select:-webkit-autofill {
   min-height: 100dvh;
   background: var(--bg-canvas);
 }
+/* Collapsed navigation: the star hides the rail and frees its width for the main
+   column (JS toggles #workspace.nav-collapsed and unhides #nav-open). The Phase-1
+   stylesheet rewrite dropped these rules, which made the collapse star a no-op. */
+.workspace.nav-collapsed { grid-template-columns: minmax(0, 1fr); }
+.nav-collapsed .side-nav { display: none; }
+.nav-open { margin-block-end: var(--space-4); }
 .side-nav {
   position: sticky; top: 0; align-self: start; height: 100dvh;
   display: flex; flex-direction: column; gap: var(--space-2);
