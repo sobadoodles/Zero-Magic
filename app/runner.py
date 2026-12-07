@@ -54,6 +54,7 @@ class RunnerConfig:
     model: str | None = None
     timeout: float = 180.0
     max_cost: float | None = None
+    max_turns: int = 25
     keep_worktree: bool = False
 
 
@@ -94,6 +95,7 @@ def config() -> RunnerConfig:
         model=os.getenv("OPENCODE_MODEL"),
         timeout=float(os.getenv("RUNNER_TIMEOUT", "180")),
         max_cost=float(max_cost) if max_cost else None,
+        max_turns=int(os.getenv("RUNNER_MAX_TURNS", "25")),
         keep_worktree=os.getenv("RUNNER_KEEP_WORKTREE") == "1",
     )
 
@@ -109,6 +111,47 @@ def sanitized_env() -> dict[str, str]:
         for key, value in os.environ.items()
         if not any(marker in key.upper() for marker in SECRET_MARKERS)
     }
+
+
+# --- agent sandbox policy (P4) ---------------------------------------------------
+
+# Ordered opencode v2 permission rules; last match wins, and `--auto` only auto-approves
+# what is NOT explicitly denied. Network egress is denied at both the shell and the tool
+# layer, `git push` is reserved for the wrapper (its own scoped-token URL), and `.env`
+# files are unreadable. Anything not listed stays allowed so real work is not blocked.
+NETWORK_SHELL_DENY = (
+    "curl", "wget", "Invoke-WebRequest", "Invoke-RestMethod", "iwr", "irm",
+    "nc", "ncat", "netcat", "ssh", "scp", "sftp", "ftp", "telnet", "gh",
+)
+
+
+def agent_policy() -> dict:
+    """The opencode config document every agent run is confined by (pure -> testable)."""
+    rules = [{"action": "shell", "resource": f"{cmd} *", "effect": "deny"}
+             for cmd in NETWORK_SHELL_DENY]
+    rules.append({"action": "shell", "resource": "git push *", "effect": "deny"})
+    rules += [
+        {"action": "webfetch", "resource": "*", "effect": "deny"},
+        {"action": "websearch", "resource": "*", "effect": "deny"},
+        {"action": "read", "resource": "*.env", "effect": "deny"},
+        {"action": "read", "resource": "*.env.*", "effect": "deny"},
+    ]
+    return {"$schema": "https://opencode.ai/config.json", "permissions": rules}
+
+
+def agent_env() -> dict:
+    """``sanitized_env`` plus the sandbox policy, as the agent subprocess sees it.
+
+    The policy is passed INLINE (``OPENCODE_CONFIG_CONTENT``) rather than as an
+    ``opencode.json`` inside the worktree, so the agent cannot edit or delete its own
+    confinement. Project config is disabled because opencode permissions are ordered and
+    the last match wins: a repo-level (or card-written) config could otherwise re-allow
+    what this policy denies.
+    """
+    env = sanitized_env()
+    env["OPENCODE_CONFIG_CONTENT"] = json.dumps(agent_policy())
+    env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
+    return env
 
 
 # --- prompt ---------------------------------------------------------------------
@@ -144,6 +187,7 @@ class AgentResult:
     cost: float = 0.0
     tokens_in: int = 0
     tokens_out: int = 0
+    turns: int = 0
 
 
 def parse_stream(lines) -> AgentResult:
@@ -153,7 +197,7 @@ def parse_stream(lines) -> AgentResult:
     and sums ``cost`` / token counts from every ``step_finish``. Tolerates non-JSON noise.
     """
     result = AgentResult()
-    text, total_cost, tok_in, tok_out = [], 0.0, 0, 0
+    text, total_cost, tok_in, tok_out, turns = [], 0.0, 0, 0, 0
     for line in lines:
         line = line.strip()
         if not line:
@@ -169,6 +213,7 @@ def parse_stream(lines) -> AgentResult:
         if event.get("type") == "text" and part.get("text"):
             text.append(part["text"])
         elif event.get("type") == "step_finish":
+            turns += 1
             total_cost += float(part.get("cost") or 0.0)
             tokens = part.get("tokens") or {}
             tok_in += int(tokens.get("input") or 0)
@@ -176,6 +221,7 @@ def parse_stream(lines) -> AgentResult:
     result.summary = "\n".join(text).strip()
     result.cost = round(total_cost, 6)
     result.tokens_in, result.tokens_out = tok_in, tok_out
+    result.turns = turns
     return result
 
 
@@ -205,10 +251,12 @@ def run_agent(prompt: str, wt_dir: Path, cfg: RunnerConfig, *, session: str | No
     """Run opencode headless inside ``wt_dir``, enforcing wall-clock and cost caps.
 
     ``opencode run`` has no ``--max-turns``, so the wrapper owns the limits: if the run
-    passes ``timeout`` seconds or the summed ``cost`` passes ``max_cost`` it is killed and
-    reported as failed with that reason rather than left to run away. ``session`` (a prior
-    run's session id) makes opencode resume that conversation instead of starting fresh —
-    the Day-40 "human reply resumes the same agent" path.
+    passes ``timeout`` seconds, the summed ``cost`` passes ``max_cost``, or the number of
+    completed turns (``step_finish`` events) passes ``max_turns``, it is killed and reported
+    as failed with that reason rather than left to run away. ``session`` (a prior run's
+    session id) makes opencode resume that conversation instead of starting fresh — the
+    Day-40 "human reply resumes the same agent" path. The subprocess inherits ``agent_env``:
+    no secrets, and the P4 network/push deny-list as inline config.
     """
     from app import storage
 
@@ -219,7 +267,7 @@ def run_agent(prompt: str, wt_dir: Path, cfg: RunnerConfig, *, session: str | No
         cmd += ["--session", session]
 
     proc = subprocess.Popen(
-        cmd, cwd=str(wt_dir), env=sanitized_env(),
+        cmd, cwd=str(wt_dir), env=agent_env(),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", bufsize=1,
     )
 
@@ -231,8 +279,12 @@ def run_agent(prompt: str, wt_dir: Path, cfg: RunnerConfig, *, session: str | No
             if elapsed > cfg.timeout:
                 stop = "timeout"
                 break
-            if cfg.max_cost and parse_stream(lines).cost > cfg.max_cost:
+            so_far = parse_stream(lines)
+            if cfg.max_cost and so_far.cost > cfg.max_cost:
                 stop = "budget"
+                break
+            if cfg.max_turns and so_far.turns > cfg.max_turns:
+                stop = "turns"
                 break
         # Give the process a moment to exit on its own after the stream ends.
         if stop is None:

@@ -98,6 +98,92 @@ def test_config_reads_repo_and_limits(monkeypatch):
     assert cfg.repo == "o/r" and cfg.timeout == 5.0 and cfg.max_cost == 0.50
 
 
+# --- P4: enforced caps + sandbox policy -----------------------------------------
+
+def test_config_reads_turn_cap_and_defaults(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_REPO", "o/r")
+    monkeypatch.delenv("RUNNER_MAX_TURNS", raising=False)
+    assert runner.config().max_turns == 25
+    monkeypatch.setenv("RUNNER_MAX_TURNS", "7")
+    assert runner.config().max_turns == 7
+
+
+def test_parse_stream_counts_turns():
+    lines = ['{"type":"step_finish","part":{"cost":0.01}}'] * 3
+    assert runner.parse_stream(lines).turns == 3
+
+
+def test_agent_policy_denies_network_push_and_env_reads():
+    rules = runner.agent_policy()["permissions"]
+    denied = {(r["action"], r["resource"]) for r in rules if r["effect"] == "deny"}
+    for cmd in ("curl", "wget", "Invoke-WebRequest", "ssh", "nc", "gh"):
+        assert ("shell", f"{cmd} *") in denied
+    assert ("shell", "git push *") in denied
+    assert ("webfetch", "*") in denied and ("websearch", "*") in denied
+    assert ("read", "*.env") in denied and ("read", "*.env.*") in denied
+    # The policy must not turn into a blanket deny: ordinary work stays allowed.
+    assert not any(r["resource"] == "*" and r["action"] in ("shell", "edit") for r in rules)
+
+
+def test_agent_env_carries_inline_policy_without_project_config_or_secrets(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    env = runner.agent_env()
+    assert "GROQ_API_KEY" not in env and "GITHUB_TOKEN" not in env
+    # Inline, not a file inside the agent's own worktree it could edit or delete.
+    assert json.loads(env["OPENCODE_CONFIG_CONTENT"]) == runner.agent_policy()
+    assert env["OPENCODE_DISABLE_PROJECT_CONFIG"] == "1"
+
+
+class FakeProc:
+    """Stands in for subprocess.Popen: a scripted NDJSON stream, no real opencode."""
+
+    def __init__(self, lines):
+        self.stdout = iter(lines)
+        self.returncode = None
+        self.killed = False
+
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
+
+
+def _fake_agent(monkeypatch, lines):
+    proc = FakeProc(lines)
+    monkeypatch.setattr(runner, "_opencode_launcher", lambda: ["fake-opencode"])
+    monkeypatch.setattr(runner.subprocess, "Popen", lambda *a, **kw: proc)
+    return proc
+
+
+def test_run_agent_kills_run_past_the_turn_cap(monkeypatch, tmp_path):
+    proc = _fake_agent(monkeypatch, ['{"type":"step_finish","part":{"cost":0.0}}'] * 5)
+    cfg = RunnerConfig(repo="o/r", token="t", max_turns=2, timeout=600)
+    result = runner.run_agent("do the card", tmp_path, cfg)
+    assert result.status == "failed" and result.reason == "turns"
+    assert result.turns == 3           # stopped on the turn AFTER the cap, not at stream end
+    assert proc.killed is True
+
+
+def test_run_agent_under_the_turn_cap_still_passes(monkeypatch, tmp_path):
+    lines = ['{"type":"step_finish","part":{"cost":0.01}}',
+             '{"type":"text","sessionID":"ses_ok","part":{"text":"done"}}']
+    proc = _fake_agent(monkeypatch, lines)
+    cfg = RunnerConfig(repo="o/r", token="t", max_turns=2, timeout=600)
+    result = runner.run_agent("do the card", tmp_path, cfg)
+    assert result.status == "passed" and result.turns == 1
+    assert result.session_id == "ses_ok"
+    assert proc.killed is False
+
+
 # --- orchestration: happy path --------------------------------------------------
 
 def _install_fakes(monkeypatch, *, agent=None, commit="deadbeef", pr=("http://gh/1", 1), removed=None):

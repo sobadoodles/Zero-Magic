@@ -32,6 +32,32 @@ untouched" contract; that test is updated to encode the new contract instead.
 - A real turn limit (the wrapper owns it; opencode has no `--max-turns`).
 - `opencode.json` permissions deny-list so an injected card can't shell to the network.
 
+### Decisions (7 Dec 2026, probed against the installed opencode v2.2.6)
+- **Turn cap = `step_finish` events.** Each model turn ends in a `step_finish` event in the
+  `--format json` stream, so `run_agent` already sees every turn as it happens. When the count
+  passes `RUNNER_MAX_TURNS` (default **25**) the wrapper kills the process and records the run
+  `failed` with reason **`turns`**, exactly like the existing `timeout` / `budget` stops: no PR,
+  card parked in `Building` by the P1 path. The cap is enforced by the wrapper, not requested of
+  the model, so a prompt-injected card cannot talk its way past it.
+- **Deny-list travels in `OPENCODE_CONFIG_CONTENT`, not a file in the worktree.** v2 accepts an
+  inline JSON config document through that env var (and `OPENCODE_CONFIG` for a file path). An
+  inline document means there is no `opencode.json` inside the agent's own workspace for it to
+  edit, delete, or commit. The runner also sets `OPENCODE_DISABLE_PROJECT_CONFIG=1` so a repo
+  (or card-written) project config cannot append later `allow` rules — opencode permissions are
+  ordered, last match wins, so config precedence *is* the security boundary.
+- `--auto` (already passed) means "auto-approve everything **not explicitly denied**", so a deny
+  rule is the one thing that still bites in a headless run. Denied: network egress shells
+  (`curl`, `wget`, `Invoke-WebRequest`, `Invoke-RestMethod`, `nc`/`ncat`/`netcat`, `ssh`, `scp`,
+  `sftp`, `ftp`, `telnet`, `gh`), `git push *` (pushing is the wrapper's job, via its own scoped
+  token URL), `webfetch` / `websearch` (tool-level egress), and reads of `*.env` / `*.env.*`.
+- **Not in P4:** `external_directory` denial and container isolation are P5 — denying external
+  paths would also block the interpreter/test toolchain the agent legitimately uses.
+
+**Done when:** unit tests prove the turn cap kills the run with reason `turns`, the child env
+carries the deny-list with project config disabled and still no secrets, and one **live** run
+completes a real card with the policy in place (proving the config is accepted, not silently
+breaking every run). The "planted instruction actually gets denied" proof is the P5 experiment.
+
 ## P5 — Isolation & docs
 - Container-per-run, or an honest ADR recording worktree+env-stripping as the prototype
   substitute with container isolation as the follow-up.
