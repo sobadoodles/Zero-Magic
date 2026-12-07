@@ -57,6 +57,7 @@ whichever, in the PR that touches the other.
 | `--accent-amber` | `#F4B854` | Hero highlight / due-soon (human must act) |
 | `--accent-coral` | `#E66A6A` | Overdue, destructive, error |
 | `--accent-mint` | `#2FA684` | Done / completed / valid |
+| `--backdrop` | `rgba(20,28,43,.50)` | Modal scrim behind native `<dialog>` (dark: `rgba(3,6,12,.62)`) |
 
 ### Pastel surface & ink PAIRS (stages, badges, icon tiles, avatars)
 
@@ -360,8 +361,16 @@ stays right-to-left. System labels keep the document direction.
   `loading` (`.state-loading` with `.skeleton-line` shimmer on `--bg-surface-hover`,
   `role="status"`), and `error` (`.state-error` coral border, `role="alert"`,
   message + Try-again). Shimmer and lift respect `prefers-reduced-motion`.
-- Every interactive target ≥44px in page content; `:focus-visible` 3px
-  `--border-focus` outline; brand fills always pair with `--brand-on-primary`.
+- Every **primary** interactive target ≥44px in page content: buttons, inputs,
+  selects, view/filter/segmented controls, dialog actions. Two sanctioned
+  exceptions, both kept deliberately compact because the surrounding surface is
+  the real target:
+  1. **App chrome** — 40px rail rows and 30px theme/direction toggles.
+  2. **Dense board affordances** — the inline card title, `.project-label` pill,
+     `.member-chip` avatar (the whole `.board-card` opens the card on click), the
+     24px column-header collapse/`+` controls, and the transient toast close.
+  Everything else uses the floor; `:focus-visible` is a 3px `--border-focus`
+  outline and brand fills always pair with `--brand-on-primary`.
 - RTL: layout uses logical properties throughout and flips as a whole; user text
   uses `dir="auto"` (plaintext bidi). `.dir-toggle` LTR / فارسی sets `dir` on
   `<html>`, persisted in localStorage; Vazirmatn activates on `[dir="rtl"]`.

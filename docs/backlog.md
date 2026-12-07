@@ -5,7 +5,7 @@
 questions you must be able to answer cold at the end of the day (defense prep,
 rubric: Explainability 20 pts). If something moves, it moves here first.
 
-Last update: 7 Dec 2026, Phase 0 "Boards, reusable Teams, invites" landed.
+Last update: 7 Dec 2026, Phase 1 "design system + shell" landed.
 
 ---
 
@@ -22,6 +22,7 @@ Last update: 7 Dec 2026, Phase 0 "Boards, reusable Teams, invites" landed.
 | Six-branch integration + drift reconciliation | `398a46c` on `integrate/recheck-fixes` |
 | Dashboard feeds: GET /assistant/proposals, GET /people/{id}/comments | `ed985ba` |
 | Phase 0 — Boards, reusable Teams, automatic directory, board invites, "most handled", `work_type` | `c768baa` (`feat/boards-p2-scoping`) |
+| Phase 1 — design-system + shell pass: `--backdrop` token, 44px primary chrome, mobile rail fix, sanctioned compact exceptions | `feat/boards-p2-scoping` |
 
 ## 🔨 In progress
 
