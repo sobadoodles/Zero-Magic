@@ -110,6 +110,9 @@ Transactional **SQLite snapshot** pattern:
   `sessions`, `invitations`, `login_attempts`, `doc_files`, `doc_chunks` (text PKs,
   snapshot-participating), `doc_vectors` (chunk_id PK, JSON `{model, vector}` — read/written
   directly, pruned by flush when its chunk disappears).
+- Week-7 team tables: `team_boards` (Boards), `board_members` (per-board membership + role +
+  join status), `teams` + `team_members` (reusable saved Teams), `board_invites` (pending
+  board invitations), `member_profiles` (per-board skill/responsibility overrides).
 - On boot, dicts are loaded from SQLite; `Counter` starts at `max(existing)+1, stored_value`
   so **deleted IDs are never reused, even across restarts**.
 - `flush()` is a **full unit-of-work**: upsert every record, delete rows that vanished,
@@ -118,14 +121,15 @@ Transactional **SQLite snapshot** pattern:
 - `transaction()` supports nesting (routes called from approvals share one commit);
   failure = DB rollback **and** in-memory restore.
 
-### 3.3 Module map (`app/`, 16 modules)
+### 3.3 Module map (`app/`)
 
 | Module | Responsibility |
 |---|---|
 | `main.py` | App assembly, security middleware, static serving, `/health` |
 | `auth.py` | Owner setup, login/logout, scrypt passwords, hashed 30-day session cookies, hashed one-use 48h invitations, persistent login throttling |
 | `team.py` | People CRUD (incl. `avatar_color` for generated avatars) + `PATCH /cards/{id}/assignee` (human-kind assignee) |
-| `team_boards.py` | Team boards: create, join (code), owner approve/reject, rotate code, remove member; audit log; default board on first access |
+| `team_boards.py` | Boards (`team_boards`): create, join (code → membership immediately), owner approve/reject for legacy pending rows, rotate code, remove member, invite people/Teams; audit log; default board on first access |
+| `teams.py` | Workplace directory (`GET /directory`), reusable saved Teams CRUD, and the invite inbox (`GET /invites`, accept/decline). A Team invite is a checked snapshot, not a live sync |
 | `cards.py` | Card CRUD, stage machine, prerequisite Building guard, comments (server-controlled author), cascade-safe delete |
 | `schemas.py` | `NonBlankText` (strip + must contain a *visible printable* char), Card/Comment models, `CardStage` enum |
 | `assistant.py` | Chat (discuss/plan/assign) + the acting agent (tools; reads run, writes stage); immutable proposals, confirm/cancel, receipts, context fingerprinting, prompt-injection defense |
@@ -141,7 +145,7 @@ Transactional **SQLite snapshot** pattern:
 | `knowledge.py` | **Document knowledge library**: stored reviewed passages in SQLite (`doc_files`/`doc_chunks` snapshots + `doc_vectors` table), save/replace with size caps + board (`project_id`/`status`) attachment, re-attach, keyword+optional-semantic retrieval with board scoping, lazy fastembed (single-flight), grounded `/ask`; all routes login-gated |
 | `document_qa.py` | **Strict grounded answering core** (shared by CLI + `/ask`): `[K#]` passage labelling, untrusted-data prompt, `GroundedAnswer` contract (cite-when-found / plain-statement-not-found), application-answered empty retrieval (no model call), citation→document/page/quote mapping |
 
-### 3.4 Complete API surface (78 operations, all `/api/v1/*` require login except auth)
+### 3.4 Complete API surface (95 operations, all `/api/v1/*` require login except auth)
 
 **Accounts** — `GET /auth/status` · `POST /auth/setup` · `POST /auth/login` ·
 `POST /auth/logout` · `GET /auth/me` · `POST /auth/invitations` (admin) ·
@@ -169,6 +173,19 @@ Transactional **SQLite snapshot** pattern:
 `POST /projects/{id}/deletion-preview` · `POST /projects/deletions/{token}/confirm` ·
 `POST /projects/deletions/{token}/cancel` · `POST /projects/{id}/ask` ·
 *(no direct `DELETE /projects/{id}` — 405 by design)*
+
+**Boards (`team_boards`)** — `GET/POST /team-boards` · `PATCH /team-boards/{id}` ·
+`POST /team-boards/join` · `GET/POST /team-boards/{id}/members` ·
+`PATCH/DELETE /team-boards/{id}/members/{user_id}` ·
+`PUT/DELETE /team-boards/{id}/members/{user_id}/skills` ·
+`POST /team-boards/{id}/requests/{user_id}/approve|reject` (legacy pending rows) ·
+`POST /team-boards/{id}/join-code/rotate` · `POST /team-boards/{id}/invites`
+
+**Teams & directory** — `GET /directory` · `GET/POST /teams` ·
+`PATCH/DELETE /teams/{team_id}` · `GET /invites` ·
+`POST /invites/{invite_id}/accept|decline`
+
+**Notifications** — `GET /notifications` · `POST /notifications/read`
 
 Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
 

@@ -197,7 +197,8 @@ def test_role_switch_is_owner_only_and_never_touches_the_owner_row():
     assert boss.patch(f"/api/v1/team-boards/{board_id}/members/9999",
                       json={"role": "leader"}).status_code == 404
     sara, sara_user = account("sara", "Sara Musavi")
-    assert sara.post("/api/v1/team-boards/join", json={"code": created["join_code"]}).status_code == 200
+    # A leader's addition stays pending until the owner decides.
+    assert add(mina, board_id, sara_user["id"]).json()["status"] == "pending"
     assert boss.patch(f"/api/v1/team-boards/{board_id}/members/{sara_user['id']}",
                       json={"role": "leader"}).status_code == 409
 
@@ -272,8 +273,11 @@ def test_board_override_requires_an_active_member():
     created = boss.post("/api/v1/team-boards", json={"name": "Orbit"}).json()
     board_id = created["board"]["id"]
     sara, sara_user = account("sara", "Sara Musavi")
-    # Sara holds the join code and is pending, not active.
-    assert sara.post("/api/v1/team-boards/join", json={"code": created["join_code"]}).status_code == 200
+    # Simulate a pending membership row (e.g. a legacy join request or a
+    # leader's addition awaiting the owner's decision).
+    with storage.lock, storage.transaction() as db:
+        db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)",
+                   (board_id, sara_user["id"], "member", "pending", 0, None))
     pending = boss.put(f"/api/v1/team-boards/{board_id}/members/{sara_user['id']}/skills",
                        json={"skills": ["X"], "responsibility": ""})
     assert pending.status_code == 404

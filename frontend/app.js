@@ -3,7 +3,7 @@ const $ = selector => document.querySelector(selector);
 const STAGES = ["Spec", "Ready", "Building", "Checks", "Validation", "Done"];
 const MOVES = {Spec:["Ready"], Ready:["Building"], Building:["Checks"], Checks:["Validation","Building"], Validation:["Done","Building"], Done:[]};
 let dragCard = null; // {id, stage} of the card currently being dragged; read by column dragover to decide a legal highlight.
-const state = {boardView:"kanban", visibleCount:0, deadlineFilter:"", collapsed:{}, calendar:null, directory:{}, selectedCard:null, prereqOpen:false, projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, chatId:crypto.randomUUID(), proposal:null, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false, teams:[], teamEdit:null, teamDirectory:{layout:"grid", scope:"", query:""}, peopleBoard:null, skillsEditor:null, meTabs:{}, reg:{step:1, skills:[], avatar:"", username:"", available:null}};
+const state = {boardView:"kanban", visibleCount:0, deadlineFilter:"", collapsed:{}, calendar:null, directory:{}, selectedCard:null, prereqOpen:false, projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, chatId:crypto.randomUUID(), proposal:null, proposalSelection:{selected:[],edits:{}}, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false, knowledgeReview:null, projectSkills:null, teams:[], teamEdit:null, teamDirectory:{view:"people", layout:"grid", teamFilter:null, query:""}, peopleBoard:null, skillsEditor:null, savedTeams:[], workplace:[], notifications:{items:[], total:0}, squadEdit:null, inviteBoard:null, inviteSelection:{users:new Set(), teams:new Set()}, meTabs:{}, reg:{step:1, skills:[], avatar:"", username:"", available:null}};
 
 /* Colour theme — a persisted UI preference (auto | light | dark). "auto" follows
    the OS via CSS prefers-color-scheme; light/dark force [data-theme] on <html>.
@@ -187,7 +187,7 @@ function closeDialog(dialog) {
   if(dialog.id==="brief-dialog" && state.briefDirty && !confirm("Close without saving these brief edits?"))return;
   if (dialog.querySelector(".inline-editor [type=submit]:disabled")) return;
   if (dialog.querySelector(".inline-editor") && !confirm("Discard the unsaved field edit?")) return;
-  if (dialog.id === "card-drawer") { state.detailsVersion++; state.selected = null; state.selectedCard = null; state.threadId = null; state.threadVersion++; state.prereqOpen = false; }
+  if (dialog.id === "card-drawer") { clearTimeout(state.runsTimer); state.detailsVersion++; state.selected = null; state.selectedCard = null; state.threadId = null; state.threadVersion++; state.prereqOpen = false; }
   dialog.close();
   const opener = dialog._opener;
   if (opener?.isConnected) opener.focus();
@@ -272,29 +272,66 @@ async function loadDirectory() {
     }
   } catch (e) { /* not fatal: names still render */ }
 }
+async function loadWorkplaceDirectory() {
+  const data = await api("/api/v1/directory");
+  state.workplace = data.people || [];
+}
+async function loadSavedTeams() {
+  const data = await api("/api/v1/teams");
+  state.savedTeams = data.teams || [];
+}
+async function loadNotifications() {
+  try {
+    const data = await api("/api/v1/notifications");
+    state.notifications = data;
+  } catch (error) {
+    state.notifications = {items: [], total: 0};
+  }
+  updateNotifyBadge();
+}
+function updateNotifyBadge() {
+  const badge = $("#notify-count");
+  if (!badge) return;
+  const total = state.notifications?.total || 0;
+  badge.textContent = String(total);
+  badge.hidden = total === 0;
+}
 function renderAccountProfile() {
   const box = $("#account-profile"); if (!box) return;
   const self = selfPerson();
-  box.replaceChildren();
   if (!self || !state.user) return;
+  box.replaceChildren();
   const head = node("div","profile-head");
   const id = node("div","profile-id");
   id.append(node("h3","",self.name),
     node("p","muted small",`@${state.user.username}${state.user.is_admin ? " · Workspace owner" : " · Teammate"}`));
   head.append(node("span",avatarClass(self)+" avatar-lg",initials(self.name)), id);
   box.append(head);
-  if (self.responsibility) box.append(node("p","muted small",self.responsibility));
-  if (self.skills.length) {
-    const chips = node("div","skill-chips");
-    for (const s of self.skills) chips.append(node("span","skill-chip",s));
-    box.append(chips);
-  }
   const mine = state.cards.filter(c => c.assignee && String(c.assignee.identifier) === String(self.id));
   if (mine.length) {
     const counts = {};
     for (const c of mine) counts[c.stage] = (counts[c.stage] || 0) + 1;
     box.append(node("p","muted small","On the board: " + STAGES.filter(s => counts[s]).map(s => `${counts[s]} in ${s}`).join(" · ")));
   } else box.append(node("p","muted small","No cards assigned to you yet."));
+  // Fill the editable form without stomping the field the user is typing in.
+  const active = document.activeElement;
+  if (active !== $("#account-name")) $("#account-name").value = self.name;
+  $("#account-username").value = "@" + state.user.username;
+  if (active !== $("#account-skills")) $("#account-skills").value = (self.skills || []).join(", ");
+  if (active !== $("#account-responsibility")) $("#account-responsibility").value = self.responsibility || "";
+  renderAccountSkillChips();
+  renderAccountAvatarPicker(self);
+}
+function renderAccountSkillChips() {
+  const box = $("#account-skill-chips"); if (!box) return;
+  const skills = $("#account-skills").value.split(",").map(v => v.trim()).filter(Boolean).slice(0, 30);
+  box.replaceChildren();
+  for (const skill of skills) box.append(node("span","skill-chip",skill));
+  if (!skills.length) box.append(node("span","muted small","No skills yet."));
+}
+function renderAccountAvatarPicker(self) {
+  const box = $("#account-avatar-picker"); if (!box) return;
+  box.replaceChildren();
   const field = document.createElement("fieldset"); field.className = "avatar-picker";
   const legend = document.createElement("legend"); legend.textContent = "Avatar colour"; field.append(legend);
   const row = node("div","color-row");
@@ -308,20 +345,43 @@ function renderAccountProfile() {
   row.append(swatch("swatch-none","Default colour", !self.avatar_color, ""));
   for (const name of PALETTE) row.append(swatch("swatch-"+name, name+" colour", self.avatar_color === name, name));
   field.append(row); box.append(field);
-  box.append(node("p","muted small","Generated avatars only: initials plus one palette colour. The board never stores photo uploads."));
+}
+function accountPayload(overrides = {}) {
+  const self = selfPerson(); if (!self) return null;
+  // PersonInput replaces the whole record: always resend every profile field.
+  return {name:self.name, skills:self.skills, responsibility:self.responsibility,
+          job_title:self.job_title || "", contact:self.contact || "", status:self.status || "",
+          away:!!self.away, avatar_color:self.avatar_color || "", ...overrides};
 }
 async function saveAvatarColor(color) {
   const self = selfPerson(); if (!self) return;
   try {
-    // PersonInput replaces the whole record, so carry the profile fields over.
-    const updated = await api(`/api/v1/people/${self.id}`, json("PUT",
-      {name:self.name, skills:self.skills, responsibility:self.responsibility,
-       job_title:self.job_title || "", contact:self.contact || "", status:self.status || "",
-       away:!!self.away, avatar_color:color}));
+    const updated = await api(`/api/v1/people/${self.id}`, json("PUT", accountPayload({avatar_color:color})));
     state.people = state.people.map(p => p.id === updated.id ? updated : p);
     renderAccountProfile(); renderBoard();
     notify("#account-message", color ? `Avatar colour set to ${color}.` : "Avatar colour reset to default.");
   } catch (e) { notify("#account-message", e.message, true); }
+}
+async function saveAccountProfile(event) {
+  event.preventDefault();
+  const self = selfPerson(); if (!self) return;
+  const submit = $("#account-form [type=submit]");
+  const name = $("#account-name").value.trim();
+  const skills = $("#account-skills").value.split(",").map(v => v.trim()).filter(Boolean).slice(0, 30);
+  const responsibility = $("#account-responsibility").value.trim();
+  if (!name) { notify("#account-message", "Display name cannot be empty.", true); return; }
+  submit.disabled = true;
+  try {
+    const updated = await api(`/api/v1/people/${self.id}`, json("PUT",
+      accountPayload({name, skills, responsibility})));
+    state.people = state.people.map(p => p.id === updated.id ? updated : p);
+    state.user.name = updated.name;
+    $("#account-open").replaceChildren(avatarNode(updated,updated.name),node("span","account-name",updated.name));
+    $("#account-description").textContent = `${updated.name} · @${state.user.username}${state.user.is_admin ? " · Workspace owner" : ""}`;
+    renderAccountProfile(); renderBoard();
+    notify("#account-message","Profile saved. New team and project scopes use these defaults.");
+  } catch (e) { notify("#account-message", e.message, true); }
+  finally { submit.disabled = false; }
 }
 function renderPersonFilter() {
   const select = $("#person-filter"); const value = select.value;
@@ -1082,6 +1142,41 @@ function renderAssigneePreview(card) {
 function renderDeadline(card) {
   $("#card-deadline").value = card.due_date ? String(card.due_date).slice(0,10) : "";
 }
+const WORK_TYPES = ["UI", "Backend", "Testing", "Docs", "Research", "Ops"];
+function renderWorkType(card) {
+  const box = $("#work-type-pills");
+  if (!box) return;
+  const current = (card.work_type || "").trim();
+  box.replaceChildren();
+  for (const label of WORK_TYPES) {
+    const pill = button(label, "work-type-pill");
+    pill.setAttribute("aria-pressed", current.toLowerCase() === label.toLowerCase() ? "true" : "false");
+    pill.addEventListener("click", () => saveWorkType(current.toLowerCase() === label.toLowerCase() ? "" : label));
+    box.append(pill);
+  }
+  if (current && !WORK_TYPES.some(label => label.toLowerCase() === current.toLowerCase())) {
+    const custom = button(`${current} ×`, "work-type-pill");
+    custom.setAttribute("aria-pressed", "true");
+    custom.title = "Clear this custom work type";
+    custom.addEventListener("click", () => saveWorkType(""));
+    box.append(custom);
+  }
+  $("#work-type-custom").value = current;
+}
+async function saveWorkType(value) {
+  const card = state.selectedCard;
+  if (!card) return;
+  try {
+    const saved = await api(`/api/v1/cards/${card.id}`, json("PATCH", {work_type: value || null}));
+    Object.assign(card, saved);
+    const inState = state.cards.find(item => item.id === card.id);
+    if (inState) Object.assign(inState, saved);
+    state.loadVersion++;
+    renderWorkType(card);
+    renderBoard();
+    metaSaved();
+  } catch (error) { toastError(error.message); }
+}
 function renderProjectDot(card) {
   const project = state.projects.find(p => p.id === card.project_id);
   $("#project-dot").className = "project-dot " + (project ? "project-" + project.color : "project-none");
@@ -1093,6 +1188,44 @@ function metaSaved() {
   clearTimeout(savedTimer);
   savedTimer = setTimeout(() => el.classList.remove("show"), 1800);
 }
+// P2 (Day 40): live agent-run status on the card drawer.
+function _runRow(run) {
+  const row = document.createElement("div"); row.className = "run-row";
+  const status = document.createElement("span"); status.className = `run-status run-${run.status}`;
+  status.textContent = run.status;
+  const when = document.createElement("span"); when.className = "muted small";
+  const ts = run.finished_at || run.created_at;
+  when.textContent = ts ? new Date(ts * 1000).toLocaleString() : "";
+  const cost = document.createElement("span"); cost.className = "muted small";
+  cost.textContent = run.cost ? `$${Number(run.cost).toFixed(4)}` : "";
+  row.append(status, when, cost);
+  if (run.pr_url) {
+    const a = document.createElement("a"); a.href = run.pr_url; a.target = "_blank"; a.rel = "noopener";
+    a.textContent = run.pr_number ? `PR #${run.pr_number}` : "PR"; row.append(a);
+  }
+  if (run.reason) { const r = document.createElement("span"); r.className = "muted small"; r.textContent = run.reason; row.append(r); }
+  return row;
+}
+async function renderRuns(card) {
+  const section = $("#card-runs-section"), list = $("#card-runs-list"), live = $("#runs-live");
+  if (!section || !list) return;
+  try {
+    const data = await api(`/api/v1/runner/runs?card_id=${card.id}`);
+    const runs = data.runs || [];
+    section.hidden = runs.length === 0;
+    list.replaceChildren(...runs.map(_runRow));
+    if (live) live.textContent = runs.some(r => r.status === "running") ? "running…" : "";
+  } catch (e) { section.hidden = true; }
+}
+function scheduleRunsRefresh(card) {
+  clearTimeout(state.runsTimer);
+  state.runsTimer = setTimeout(async function tick() {
+    if (!$("#card-drawer").open || state.selected !== card.id) return;
+    await renderRuns(card);
+    state.runsTimer = setTimeout(tick, 5000);
+  }, 5000);
+}
+
 async function openCard(id, opener, options = {}) {
   if ($("#board .inline-editor")) throw new Error("Save or cancel the field edit before opening a card.");
   const version = ++state.detailsVersion;
@@ -1110,12 +1243,13 @@ async function openCard(id, opener, options = {}) {
   heading.onclick = event => { event.stopPropagation(); editCardTitle(heading, card); };
   heading.onkeydown = event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); editCardTitle(heading, card); } };
   renderFields(card); renderPassages(card); renderDependencies(card);
-  renderStage(card); renderAssignee(card); renderDeadline(card); renderProjectDot(card);
+  renderStage(card); renderAssignee(card); renderDeadline(card); renderProjectDot(card); renderWorkType(card);
   $("#card-project").value = card.project_id || "";
   $("#prereq-picker").hidden = true; $("#add-prereq").textContent = "+ Add prerequisite";
   $("#delete-confirm-row").hidden = true; $("#delete-card").hidden = false;
   showDialog($("#card-drawer"), opener);
   await startThread(card, options.focusComposer);
+  renderRuns(card); scheduleRunsRefresh(card);
   if (options.focusComment !== undefined && options.focusComment !== null) focusThreadComment(options.focusComment);
 }
 $("#stage-select").addEventListener("change",async event => {
@@ -1787,8 +1921,9 @@ function markdown(target,text) {
 }
 function drawChat() {
   const history=$("#chat-history");history.replaceChildren();
+  history.classList.toggle("is-empty",!state.history.length);
   if (!state.history.length) {
-    const welcome=node("div","chat-welcome");welcome.append(node("span","sparkle","✧"),node("h3","","From an idea to a real plan."),node("p","","Talk it through, preview the cards, then approve creation and assignments separately."));history.append(welcome);
+    const welcome=node("div","chat-welcome");welcome.append(node("span","sparkle","✧"),node("h3","","What are you thinking of building?"),node("p","","Describe an idea, a change, or something that feels too big. We’ll break it down together — nothing reaches the board until you approve it."));history.append(welcome);
   }
   for (const m of state.history) {
     const bubble=node("div",`chat-bubble ${m.role}`);bubble.append(node("strong","chat-speaker",m.role==="user" ? "You" : "Planning partner"));
@@ -1815,7 +1950,7 @@ function setChatBusy(busy) {
   state.chatBusy=busy;
   for(const selector of ["#chat-form [type=submit]","#clear-chat","#preview-plan","#suggest-assignments","#use-knowledge","#use-agent","#chat-input","#brief-open","#brief-detach","#chat-project"])$(selector).disabled=busy;
   if(!busy)$("#use-knowledge").disabled=state.useAgent;  // keep it off while the agent owns document reads
-  $("#proposal-panel").querySelectorAll("button").forEach(b=>{b.disabled=busy;});
+  $("#proposal-panel").querySelectorAll("button, input, textarea").forEach(b=>{b.disabled=busy;});
 }
 async function chatAction(work) {
   if(state.chatBusy)return;
@@ -1824,16 +1959,54 @@ async function chatAction(work) {
   finally{setChatBusy(false);renderBriefSelection();}
 }
 function cardName(id){return state.cards.find(c=>c.id===id)?.title || `Card #${id}`;}
+function proposalQueue(p) {
+  if (state.proposalSelection.id !== p.id) {
+    const total = p.kind === "cards" ? (p.data.cards || []).length
+      : p.kind === "assignments" ? (p.data.assignments || []).length : 0;
+    state.proposalSelection = {id:p.id, selected:Array.from({length:total},(_,i)=>i), edits:{}};
+  }
+  return state.proposalSelection;
+}
+function draftSkills(person, projectId) {
+  const scoped = projectId ? person.scoped_skills?.[`project:${projectId}`] : null;
+  return scoped && scoped.skills && scoped.skills.length ? scoped.skills : (person.skills || []);
+}
+// Display-only fit hint: match draft words against project-scoped skills first,
+// then the global profile. Never written to the board — the assignee stays a
+// suggestion until the separate assignment preview is approved.
+function suggestAssignee(draft, projectId) {
+  const hay = `${draft.title || ""} ${draft.goal || ""} ${(draft.acceptance_criteria || []).join(" ")}`.toLocaleLowerCase();
+  let best = null, bestScore = 0;
+  for (const person of state.people) {
+    let score = 0;
+    for (const skill of draftSkills(person, projectId)) {
+      const value = String(skill).trim().toLocaleLowerCase();
+      if (value && hay.includes(value)) score++;
+    }
+    if (score > bestScore) { best = person; bestScore = score; }
+  }
+  return best;
+}
+function queueStore(selection, index, field, value) {
+  selection.edits[index] = {...(selection.edits[index] || {}), [field]:value};
+}
 function renderProposal() {
-  const panel=$("#proposal-panel");panel.replaceChildren();panel.hidden=!state.proposal;
-  if(!state.proposal)return;
+  const panel=$("#proposal-panel"), grid=$("#planner-grid");
+  panel.replaceChildren();
+  const open=!!state.proposal;
+  panel.hidden=!open;
+  if (grid) grid.classList.toggle("has-queue",open);
+  if(!open)return;
   const p=state.proposal;
-  const eyebrow = p.kind==="cards" ? "1 · Review cards before creating"
+  const selection=proposalQueue(p);
+  const eyebrow = p.kind==="cards" ? "Review drafts before creating"
                  : p.kind==="actions" ? "Review these changes before applying"
-                 : "2 · Review assignments before applying";
-  panel.append(node("p","eyebrow",eyebrow));
-  if(p.data.prd)panel.append(node("p","proposal-source",`From ${p.data.prd.title} · revision ${p.data.prd.revision}`));
-  if(p.kind==="cards")panel.append(projectBadge(p.data.project_id));
+                 : "Review assignments before applying";
+  const head=node("div","queue-head");
+  head.append(node("p","eyebrow",eyebrow));
+  if(p.data.prd)head.append(node("p","proposal-source",`From ${p.data.prd.title} · revision ${p.data.prd.revision}`));
+  if(p.kind==="cards")head.append(projectBadge(p.data.project_id));
+  panel.append(head);
   const list=node("div","proposal-items");
   if(p.kind==="actions") {
     for(const op of p.data.operations) {
@@ -1845,45 +2018,99 @@ function renderProposal() {
       list.append(row);
     }
   } else if(p.kind==="cards") {
-    for(const card of p.data.cards) {
-      const item=node("details","proposed-card");
-      const summary=node("summary","",card.title);
+    const projectId=p.data.project_id;
+    p.data.cards.forEach((card,index)=>{
+      const edit=selection.edits[index] || {};
+      const item=node("article","queue-card");
+      const top=node("div","queue-card-top");
+      const check=node("label","queue-check");
+      const box=document.createElement("input");box.type="checkbox";box.checked=selection.selected.includes(index);
+      box.setAttribute("aria-label",`Approve draft ${index+1}: ${card.title}`);
+      box.addEventListener("change",()=>{
+        const at=selection.selected.indexOf(index);
+        if(box.checked && at<0)selection.selected.push(index);
+        if(!box.checked && at>=0)selection.selected.splice(at,1);
+        renderProposal();
+      });
+      check.append(box,node("span","","Draft "+(index+1)));
+      top.append(check,node("span","queue-stage","Spec"));
+      item.append(top);
+      const titleLabel=node("label","queue-field");titleLabel.append(node("span","","Title"));
+      const title=document.createElement("input");title.className="queue-title";title.maxLength=200;title.value=edit.title ?? card.title;
+      title.addEventListener("input",()=>queueStore(selection,index,"title",title.value));
+      titleLabel.append(title);item.append(titleLabel);
+      const goalLabel=node("label","queue-field");goalLabel.append(node("span","","Goal"));
+      const goal=document.createElement("textarea");goal.className="queue-goal";goal.rows=2;goal.value=edit.goal ?? card.goal;
+      goal.addEventListener("input",()=>queueStore(selection,index,"goal",goal.value));
+      goalLabel.append(goal);item.append(goalLabel);
+      const meta=node("div","queue-meta");
+      const dueLabel=node("label","queue-field queue-due-field");dueLabel.append(node("span","","Deadline"));
+      const due=document.createElement("input");due.type="date";due.value=(edit.due_date ?? card.due_date ?? "").slice(0,10);
+      due.addEventListener("input",()=>queueStore(selection,index,"due_date",due.value));
+      dueLabel.append(due);meta.append(dueLabel);
+      const fit=node("div","queue-fit");
+      const person=suggestAssignee(card,projectId);
+      fit.append(node("span","queue-fit-label","Suggested assignee"));
+      if(person){
+        const chip=node("span","queue-person");
+        chip.append(node("span",avatarClass(person),initials(person.name)),node("span","",person.name));
+        fit.append(chip);
+      } else fit.append(node("strong","muted small","No skill match — leave unassigned"));
+      meta.append(fit);item.append(meta);
       if(card.key){
         const names=(card.depends_on || []).map(key=>p.data.cards.find(c=>c.key===key)?.title || key);
-        summary.append(node("span","draft-dependency",names.length ? "After: "+names.join(" · ") : "No prerequisites in this plan"));
-        if(card.source_passages?.length)summary.append(node("span","draft-dependency","From brief passages: "+card.source_passages.join(" · ")));
+        item.append(node("p","queue-prereq",names.length ? "After: "+names.join(" · ") : "No prerequisites in this plan"));
+        if(card.source_passages?.length)item.append(node("p","queue-prereq","From brief passages: "+card.source_passages.join(" · ")));
       }
-      item.append(summary,node("p","",card.goal));
-      const criteria=node("ul");for(const text of card.acceptance_criteria)criteria.append(node("li","",text));
-      item.append(node("strong","small","Acceptance criteria"),criteria);
-      if(card.out_of_scope)item.append(node("p","muted small",`Out of scope: ${card.out_of_scope}`));
       list.append(item);
-    }
+    });
   } else {
-    for(const assignment of p.data.assignments) {
-      const row=node("article","proposed-assignment");
+    p.data.assignments.forEach((assignment,index)=>{
+      const row=node("article","proposed-assignment queue-assignment");
+      const check=node("label","queue-check");
+      const box=document.createElement("input");box.type="checkbox";box.checked=selection.selected.includes(index);
+      box.setAttribute("aria-label",`Approve assignment ${index+1}`);
+      box.addEventListener("change",()=>{
+        const at=selection.selected.indexOf(index);
+        if(box.checked && at<0)selection.selected.push(index);
+        if(!box.checked && at>=0)selection.selected.splice(at,1);
+        renderProposal();
+      });
+      check.append(box);
       const person=state.people.find(p=>p.id===assignment.person_id);
-      row.append(node("strong","",cardName(assignment.card_id)),node("span","assignment-choice",person ? `→ ${person.name}` : "→ Leave unassigned"),node("p","muted small",assignment.reason));list.append(row);
-    }
+      row.append(check,node("strong","",cardName(assignment.card_id)),node("span","assignment-choice",person ? `→ ${person.name}` : "→ Leave unassigned"),node("p","muted small",assignment.reason));
+      list.append(row);
+    });
   }
-  panel.append(list,node("p","muted small",(p.kind==="cards" ? "No cards created yet. " : "No assignments applied yet. ")+"Preview expires after 30 minutes. Discuss a revision to replace it."));
+  panel.append(list);
+  const total = p.kind==="cards" ? p.data.cards.length : p.kind==="assignments" ? p.data.assignments.length : 0;
   const controls=node("div","proposal-actions");
-  const confirm=button(p.kind==="cards" ? `Create ${p.data.cards.length} ${p.data.cards.length===1 ? "card" : "cards"}` : "Yes, apply these assignments","button-primary");confirm.id="confirm-proposal";
-  confirm.addEventListener("click",()=>chatAction(confirmProposal));
+  if(p.kind==="cards" || p.kind==="assignments"){
+    panel.append(node("p","muted small",`${selection.selected.length} of ${total} selected. Nothing is ${p.kind==="cards"?"created":"applied"} until you approve. Preview expires after 30 minutes.`));
+    const confirm=button(p.kind==="cards" ? `Approve ${selection.selected.length} selected to Board` : `Apply ${selection.selected.length} selected`,"button-primary");
+    confirm.id="confirm-proposal";confirm.disabled=!selection.selected.length;
+    confirm.addEventListener("click",()=>chatAction(confirmProposal));
+    controls.append(confirm);
+  } else {
+    panel.append(node("p","muted small","Nothing is applied until you approve. Preview expires after 30 minutes."));
+    const confirm=button("Apply these changes","button-primary");confirm.id="confirm-proposal";
+    confirm.addEventListener("click",()=>chatAction(confirmProposal));
+    controls.append(confirm);
+  }
   const revise=button("Change this");revise.addEventListener("click",()=>chatAction(async()=>{
     await cancelProposal();$("#chat-input").placeholder="Tell me what should change…";$("#chat-input").focus();
   }));
   const dismiss=button("Dismiss");dismiss.addEventListener("click",()=>chatAction(cancelProposal));
-  controls.append(confirm,revise,dismiss);panel.append(controls);
+  controls.append(revise,dismiss);panel.append(controls);
 }
 async function cancelProposal() {
   if(!state.proposal)return;
   try {
     await api(`/api/v1/assistant/proposals/${state.proposal.id}/cancel`,json("POST",{conversation_id:state.chatId}));
-    state.proposal=null;renderProposal();notify("#chat-message","Preview dismissed. No changes were applied.");
+    state.proposal=null;state.proposalSelection={selected:[],edits:{}};renderProposal();notify("#chat-message","Preview dismissed. No changes were applied.");
   } catch(error) {
     if (/^HTTP (404|409|410):/.test(error.message)) {
-      state.proposal=null;renderProposal();
+      state.proposal=null;state.proposalSelection={selected:[],edits:{}};renderProposal();
       await loadBoard();
       notify("#chat-message","Preview cleared from this tab. Any previously saved changes remain on the board.");
       return;
@@ -1918,7 +2145,9 @@ async function requestAssistant(content,mode="discuss",targets=[]) {
     result.citations = result.citations || [];
     const context=result.proposal ? `\nDraft proposal data (not applied): ${JSON.stringify(result.proposal.data)}` : "";
     state.history.push({role:"assistant",content:result.message+context,display:result.message,citations:result.citations});
-    state.proposal=result.proposal || null;drawChat();renderProposal();
+    state.proposal=result.proposal || null;
+    state.proposalSelection={selected:[],edits:{}};
+    drawChat();renderProposal();
     notify("#chat-message",`${result.model === "application" ? "Workspace" : "Answered by "+result.model}. No changes applied by this message.`);
   }catch(error){state.history=previous;drawChat();throw error;}
 }
@@ -1930,14 +2159,38 @@ function assignmentTargets() {
 }
 async function confirmProposal() {
   const proposal=state.proposal;if(!proposal)return;
+  const selection=proposalQueue(proposal);
+  const body={conversation_id:state.chatId,approve:true};
+  if(proposal.kind==="cards" || proposal.kind==="assignments"){
+    const indexes=[...selection.selected].sort((a,b)=>a-b);
+    if(!indexes.length)throw new Error("Select at least one draft to approve.");
+    body.selected_indexes=indexes;
+    if(proposal.kind==="cards"){
+      body.edits=[];
+      for(const index of indexes){
+        const edit=selection.edits[index];if(!edit)continue;
+        const merged={index};
+        if(edit.title!==undefined){
+          if(!edit.title.trim())throw new Error(`Draft ${index+1} needs a title before it can be approved.`);
+          merged.title=edit.title.trim();
+        }
+        if(edit.goal!==undefined){
+          if(!edit.goal.trim())throw new Error(`Draft ${index+1} needs a goal before it can be approved.`);
+          merged.goal=edit.goal.trim();
+        }
+        if(edit.due_date!==undefined)merged.due_date=edit.due_date || null;
+        if(Object.keys(merged).length>1)body.edits.push(merged);
+      }
+    }
+  }
   let receipt;
   try{
-    receipt=await api(`/api/v1/assistant/proposals/${proposal.id}/confirm`,json("POST",{conversation_id:state.chatId,approve:true}));
+    receipt=await api(`/api/v1/assistant/proposals/${proposal.id}/confirm`,json("POST",body));
   }catch(error){
-    if(error.message.startsWith("HTTP 404") || error.message.startsWith("HTTP 409") || error.message.startsWith("HTTP 410")){state.proposal=null;renderProposal();}
+    if(error.message.startsWith("HTTP 404") || error.message.startsWith("HTTP 409") || error.message.startsWith("HTTP 410")){state.proposal=null;state.proposalSelection={selected:[],edits:{}};renderProposal();}
     throw error;
   }
-  state.proposal=null;renderProposal();state.loadVersion++;
+  state.proposal=null;state.proposalSelection={selected:[],edits:{}};renderProposal();state.loadVersion++;
   receipt.cards.forEach(upsert);
   state.history.push({role:"assistant",content:`Application receipt: ${receipt.message} Card IDs: ${receipt.cards.map(c=>c.id).join(", ")}.`,display:receipt.message});drawChat();
   if(receipt.kind==="cards") {
@@ -1957,7 +2210,7 @@ $("#suggest-assignments").addEventListener("click",()=>chatAction(()=>requestAss
 $("#clear-chat").addEventListener("click",()=>chatAction(async()=>{
   if(state.history.length && !confirm("Start a new conversation? This clears the conversation in this tab, not your cards."))return;
   if(state.proposal)await cancelProposal();
-  state.history=[];state.chatId=crypto.randomUUID();state.proposal=null;state.lastCreated=[];
+  state.history=[];state.chatId=crypto.randomUUID();state.proposal=null;state.proposalSelection={selected:[],edits:{}};state.lastCreated=[];
   $("#suggest-assignments").hidden=true;drawChat();renderProposal();notify("#chat-message");
 }));
 $("#chat-form").addEventListener("submit",event=>{
@@ -1991,12 +2244,14 @@ async function enterWorkspace(user) {
   setView("board", null); // a previous session's view never survives logout
   setBoardView("kanban");
   await loadProjects();await Promise.all([loadBoard(),loadPeople()]);
-  await loadDirectory(); renderBoard();
+  await Promise.all([loadDirectory(),loadSavedTeams(),loadWorkplaceDirectory(),loadNotifications()]); renderBoard();
 }
 function expireSession() {
   state.selectedPRD=null;state.briefs=[];state.projects=[];state.chatProjectId=null;renderProjectOptions();renderBriefSelection();
-  state.teams=[];state.teamEdit=null;
-  state.teamDirectory={layout:"grid", scope:"", query:""};state.peopleBoard=null;state.skillsEditor=null;
+  state.teams=[];state.teamEdit=null;state.savedTeams=[];state.workplace=[];
+  state.notifications={items:[],total:0};state.squadEdit=null;state.inviteBoard=null;
+  state.inviteSelection={users:new Set(),teams:new Set()};
+  state.teamDirectory={view:"people",layout:"grid",teamFilter:null,query:""};state.peopleBoard=null;state.skillsEditor=null;
   state.knowledgeDocs=[];state.knowledgePending=[];renderKnowledgePending();
   state.authEpoch++;state.user=null;state.cards=[];state.people=[];state.history=[];state.proposal=null;
   state.threadId=null;state.threadVersion++;state.loadVersion++;state.chatId=crypto.randomUUID();
@@ -2169,7 +2424,14 @@ $("#auth-form").addEventListener("submit",event=>{
     form.reset();state.inviteToken=null;await enterWorkspace(user);
   });
 });
-$("#account-open").addEventListener("click",event=>showDialog($("#account-dialog"),event.currentTarget));
+$("#account-open").addEventListener("click",event=>{renderAccountProfile();showDialog($("#account-dialog"),event.currentTarget);});
+$("#account-form").addEventListener("submit",saveAccountProfile);
+$("#account-skills").addEventListener("input",renderAccountSkillChips);
+$("#account-copy-username").addEventListener("click",async()=>{
+  const value=$("#account-username").value;
+  try{await navigator.clipboard.writeText(value);notify("#account-message",`${value} copied to the clipboard.`);}
+  catch{ $("#account-username").select();notify("#account-message","Select the handle and press Ctrl+C to copy it."); }
+});
 $("#sign-out").addEventListener("click",event=>action(event.currentTarget,"#account-message",async()=>{
   if(state.chatBusy)throw new Error("Wait for the current assistant action to finish before signing out.");
   await api("/api/v1/auth/logout",json("POST",{}));expireSession();$("#auth-form").reset();notify("#auth-error");
@@ -2180,11 +2442,14 @@ $("#copy-invite").addEventListener("click",event=>action(event.currentTarget,"#i
 }));
 // Saved project briefs: text files only, explicit save/use, never automatic writes.
 function renderBriefSelection(){
-  $("#selected-brief").textContent=state.selectedPRD ? `${state.selectedPRD.title} · revision ${state.selectedPRD.revision}` : "No brief selected · chat works without one";
-  $("#brief-open").textContent=state.selectedPRD ? "Change brief" : "Add brief";
+  $("#selected-brief").textContent=state.selectedPRD ? `${state.selectedPRD.title} · revision ${state.selectedPRD.revision}` : "No brief selected";
+  $("#brief-open").textContent=state.selectedPRD ? "Change" : "+ Add";
   $("#brief-detach").hidden=!state.selectedPRD;
   $("#chat-project").value=state.selectedPRD?.project_id || state.chatProjectId || "";
   $("#chat-project").disabled=!!state.selectedPRD || state.chatBusy;
+  const project=state.projects.find(p=>p.id===$("#chat-project").value);
+  const dot=$("#chat-project-dot");
+  if(dot)dot.className=`context-dot project-${project?.color || "none"}`;
 }
 function briefCount(){
   $("#brief-counter").textContent=`${$("#brief-content").value.length.toLocaleString()} / 18,000 characters · minimum 80`;
@@ -2246,7 +2511,7 @@ $("#brief-dialog").addEventListener("close",()=>{
 });
 async function resetBriefConversation(document){
   if(state.proposal)await cancelProposal();
-  state.history=[];state.chatId=crypto.randomUUID();state.proposal=null;state.lastCreated=[];$("#suggest-assignments").hidden=true;$("#chat-input").value="";
+  state.history=[];state.chatId=crypto.randomUUID();state.proposal=null;state.proposalSelection={selected:[],edits:{}};state.lastCreated=[];$("#suggest-assignments").hidden=true;$("#chat-input").value="";
   state.selectedPRD=document ? {id:document.id,title:document.title,revision:document.revision,project_id:document.project_id || null} : null;
   if(document)state.chatProjectId=document.project_id || null;
   drawChat();renderProposal();renderBriefSelection();notify("#chat-message",document ? "Brief attached. Discuss it here, or choose Preview cards. No cards have been created." : "Brief removed. Your saved briefs and board are unchanged.");
@@ -2338,33 +2603,107 @@ $("#brief-detach").addEventListener("click",()=>chatAction(async()=>{
 }));
 // Knowledge library: review extracted passages before saving; chat quotes them.
 function knowledgeCanDelete(doc){return state.user && (state.user.is_admin || doc.ingested_by===state.user.id);}
+function docFormat(doc){
+  const name=String(doc.source_name||"").toLowerCase();
+  if(name.endsWith(".pdf")||doc.format==="pdf")return "PDF";
+  if(name.endsWith(".docx")||doc.format==="docx")return "DOCX";
+  return "DOC";
+}
+function isRtlText(text){return /[\u0590-\u08FF]/.test(String(text||""));}
+function applyPassageDirection(el,text){
+  if(isRtlText(text)){el.dir="rtl";el.lang="fa";el.classList.add("is-rtl");}
+  else{el.dir="ltr";el.lang="en";}
+}
+function updateEmbedStatus(){
+  const chip=$("#knowledge-embed-status");if(!chip)return;
+  const total=state.knowledgeDocs.reduce((n,d)=>n+(Number(d.chunk_count)||0),0);
+  const embedded=state.knowledgeDocs.reduce((n,d)=>n+(Number(d.embedded_chunks)||0),0);
+  if(!total){chip.textContent="No passages yet";chip.className="doc-status doc-needs";}
+  else if(embedded>=total){chip.textContent="Indexed";chip.className="doc-status doc-ready";}
+  else{chip.textContent=`${embedded} / ${total} embedded`;chip.className="doc-status doc-needs";}
+}
 function renderKnowledge(){
   const list=$("#knowledge-list");list.replaceChildren();
-  if(!state.knowledgeDocs.length)list.append(node("p","muted","No saved documents yet. Extract a PDF or Word file above and review its passages."));
+  const count=$("#knowledge-count");
+  if(count)count.textContent=state.knowledgeDocs.length?`${state.knowledgeDocs.length} saved`:"";
+  updateEmbedStatus();
+  if(!state.knowledgeDocs.length){list.append(node("p","state-empty","No saved documents yet. Drop a PDF or Word file above and review its passages."));return;}
   for(const doc of state.knowledgeDocs){
-    const row=node("div","knowledge-doc");
-    const info=node("div","knowledge-doc-copy");
-    const docStatus = doc.status || "ready";
-    const statusChip = node("span",`doc-status doc-${docStatus}`,docStatus);
+    const status=doc.status||"ready";
+    const tile=node("article",`doc-tile doc-${status}`);
+    const head=node("div","doc-tile-head");
+    head.append(node("span",`doc-badge doc-badge-${docFormat(doc).toLowerCase()}`,docFormat(doc)));
+    const statusChip=node("span",`doc-status doc-${status}`,status==="ready"?"Indexed":status);
     if(doc.error)statusChip.title=doc.error;
-    const head=node("div","knowledge-doc-head");head.append(node("strong","",doc.source_name),statusChip);
-    info.append(head);
-    if(doc.project_id)info.append(projectBadge(doc.project_id,false));
-    if(docStatus==="failed")info.append(node("p","","Ingest failed: "+(doc.error||"see details")+" · re-upload the same file name to retry."));
-    else if(docStatus==="processing"||docStatus==="pending")info.append(node("p","","Ingesting… open this dialog again shortly to see the result."));
-    else info.append(node("p","",`${doc.chunk_count} passages · ${doc.page_count ? doc.page_count+" pages · " : ""}${doc.embedded_chunks}/${doc.chunk_count} embedded · ${doc.characters.toLocaleString()} characters`));
-    row.append(info);
+    head.append(statusChip);
+    tile.append(head,node("h4","doc-title",doc.source_name));
+    if(doc.project_id)tile.append(projectBadge(doc.project_id,false));
+    else tile.append(node("span","muted small","Workspace-wide"));
+    if(status==="failed")tile.append(node("p","small","Ingest failed: "+(doc.error||"see details")+" · re-upload the same file name to retry."));
+    else if(status==="processing"||status==="pending")tile.append(node("p","muted small","Ingesting… open this drawer again shortly to see the result."));
+    else tile.append(node("p","muted small",`${doc.chunk_count} passages${doc.page_count?` · ${doc.page_count} pages`:""} · ${doc.embedded_chunks}/${doc.chunk_count} embedded`));
+    const actions=node("div","doc-tile-actions");
+    const review=button("Review passages");review.disabled=!doc.chunk_count;
+    review.addEventListener("click",()=>openKnowledgeReview(doc));
+    actions.append(review);
     if(knowledgeCanDelete(doc)){
-      const remove=button("Remove","button-danger");remove.setAttribute("aria-label",`Remove ${doc.source_name}`);
+      const remove=button("Delete","button-danger");remove.setAttribute("aria-label",`Remove ${doc.source_name}`);
       remove.addEventListener("click",()=>action(remove,"#knowledge-message",async()=>{
         if(!confirm(`Remove ${doc.source_name} and its passages from the library? Cards and briefs are not affected.`))return;
         await api(`/api/v1/knowledge/${encodeURIComponent(doc.source_name)}`,{method:"DELETE"});
         await loadKnowledge();notify("#knowledge-message","Document removed. Its vectors were cleaned with it.");
       }));
-      row.append(remove);
+      actions.append(remove);
     }
-    list.append(row);
+    tile.append(actions);list.append(tile);
   }
+}
+async function openKnowledgeReview(doc){
+  const box=$("#knowledge-review");if(!box)return;
+  box.hidden=false;box.replaceChildren(node("p","muted","Loading passages…"));
+  try{
+    const data=await api(`/api/v1/knowledge/${encodeURIComponent(doc.source_name)}`);
+    box.replaceChildren();
+    const head=node("div","review-head");
+    head.append(node("h3","",`Passages · ${doc.source_name}`));
+    const close=button("Close");close.addEventListener("click",()=>{box.hidden=true;box.replaceChildren();});
+    head.append(close);box.append(head);
+    for(const passage of data.chunks||[]){
+      const card=node("article","passage-result review-passage");
+      const meta=node("p","passage-meta",`${passage.source}${passage.page?` · p.${passage.page}`:""}${passage.heading?` · ${passage.heading}`:""}`);
+      const text=node("p","passage-text",passage.text);
+      applyPassageDirection(text,passage.text);
+      card.append(meta,text);box.append(card);
+    }
+    box.scrollIntoView({block:"nearest"});
+  }catch(e){box.replaceChildren();notify("#knowledge-message",e.message,true);}
+}
+function escapeRegExp(value){return value.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");}
+function highlightInto(target,text,query){
+  const terms=[...new Set(String(query||"").split(/\s+/).map(v=>v.trim()).filter(v=>v.length>1))]
+    .sort((a,b)=>b.length-a.length);
+  if(!terms.length){target.textContent=text;return;}
+  const pattern=new RegExp("("+terms.map(escapeRegExp).join("|")+")","gi");
+  let last=0,match;
+  while((match=pattern.exec(text))){
+    if(match.index>last)target.append(document.createTextNode(text.slice(last,match.index)));
+    const mark=document.createElement("mark");mark.textContent=match[0];target.append(mark);
+    last=match.index+match[0].length;
+    if(!match[0].length)pattern.lastIndex++;
+  }
+  if(last<text.length)target.append(document.createTextNode(text.slice(last)));
+}
+async function copyCitation(hit){
+  const citation=`${hit.source}${hit.page?`, p.${hit.page}`:""}${hit.heading?`, ${hit.heading}`:""}\n"${hit.text}"`;
+  try{await navigator.clipboard.writeText(citation);toastSuccess("Citation copied to the clipboard.");}
+  catch(e){toastError("Clipboard unavailable. Select the passage text and copy it manually.");}
+}
+function sendPassageToPlan(hit){
+  const quote=`Use this passage as context:\n"${hit.text}"\n(${hit.source}${hit.page?`, page ${hit.page}`:""}${hit.heading?`, ${hit.heading}`:""})`;
+  closeDialog($("#knowledge-dialog"));
+  showDialog($("#assistant-dialog"),$("#assistant-open"));
+  const input=$("#chat-input");input.value=quote;input.focus();
+  notify("#chat-message","Passage added to the planner composer. Review it, then send when ready.");
 }
 function renderKnowledgePending(){
   const box=$("#knowledge-pending");box.replaceChildren();
@@ -2398,8 +2737,8 @@ $("#knowledge-open").addEventListener("click",event=>{
   renderKnowledgePending();
   loadKnowledge().catch(e=>notify("#knowledge-message",e.message,true));
 });
-$("#knowledge-files").addEventListener("change",async event=>{
-  const files=[...event.currentTarget.files];event.currentTarget.value="";
+async function extractKnowledgeFiles(files){
+  files=[...files];
   if(!files.length || state.knowledgeBusy)return;
   setKnowledgeBusy(true);
   try{
@@ -2418,7 +2757,19 @@ $("#knowledge-files").addEventListener("change",async event=>{
     notify("#knowledge-message","Review the passages above. Nothing is saved until you press Add to library.");
   }catch(error){notify("#knowledge-message",`${error.message} Files parsed before the failure stay ready for review.`,true);}
   finally{setKnowledgeBusy(false);}
+}
+$("#knowledge-files").addEventListener("change",event=>{
+  const files=[...event.currentTarget.files];event.currentTarget.value="";
+  extractKnowledgeFiles(files);
 });
+const knowledgeDrop=$("#knowledge-drop");
+if(knowledgeDrop){
+  for(const name of ["dragenter","dragover"])
+    knowledgeDrop.addEventListener(name,event=>{event.preventDefault();knowledgeDrop.classList.add("is-dragging");});
+  for(const name of ["dragleave","drop"])
+    knowledgeDrop.addEventListener(name,event=>{event.preventDefault();knowledgeDrop.classList.remove("is-dragging");});
+  knowledgeDrop.addEventListener("drop",event=>extractKnowledgeFiles(event.dataTransfer.files));
+}
 $("#knowledge-save").addEventListener("click",event=>action(event.currentTarget,"#knowledge-message",async()=>{
   if(!state.knowledgePending.length)return;
   const attachProject=$("#knowledge-project").value || null;
@@ -2444,24 +2795,32 @@ $("#knowledge-search-form").addEventListener("submit",event=>{
     notify("#knowledge-message");
     const results=await api("/api/v1/knowledge/search",json("POST",{query,limit:8}));
     const box=$("#knowledge-results");box.replaceChildren();
-    if(!results.results.length)box.append(node("p","muted","No passages matched. Keyword search compares word forms; try the Embed button for semantic matching."));
+    if(!results.results.length)box.append(node("p","state-empty","No passages matched. Keyword search compares word forms; try Embed for semantic matching."));
     for(const hit of results.results){
-      const line=node("div","knowledge-chunk");
-      line.append(node("span","knowledge-chunk-ref",`${hit.source}${hit.page?` · p.${hit.page}`:""}${hit.heading?` · ${hit.heading}`:""}${hit.similarity!==undefined?` · ${Math.round(hit.similarity*100)}% similar`:hit.matches!==undefined?` · ${hit.matches} words`:""}`),node("span","knowledge-chunk-text",hit.text));
-      box.append(line);
+      const card=node("article","passage-result");
+      const meta=node("div","passage-meta");
+      meta.append(node("span","passage-source",hit.source));
+      if(hit.page)meta.append(node("span","passage-page",`p.${hit.page}`));
+      if(hit.heading)meta.append(node("span","passage-heading",hit.heading));
+      if(hit.similarity!==undefined)meta.append(node("span","passage-score",`${Math.round(hit.similarity*100)}% similar`));
+      else if(hit.matches!==undefined)meta.append(node("span","passage-score",`${hit.matches} words`));
+      const text=node("p","passage-text");highlightInto(text,hit.text,query);applyPassageDirection(text,hit.text);
+      const actions=node("div","passage-actions");
+      const copy=button("Copy citation");copy.addEventListener("click",()=>copyCitation(hit));
+      const send=button("Send to Plan with AI","button-primary");send.addEventListener("click",()=>sendPassageToPlan(hit));
+      actions.append(copy,send);
+      card.append(meta,text,actions);box.append(card);
     }
   });
 });
 $("#use-knowledge").addEventListener("click",event=>{
   state.useKnowledge=!state.useKnowledge;
-  event.currentTarget.textContent=state.useKnowledge ? "📚 Library on" : "📚 Library off";
   event.currentTarget.setAttribute("aria-pressed",String(state.useKnowledge));
   event.currentTarget.classList.toggle("toggle-active",state.useKnowledge);
   notify("#chat-message",state.useKnowledge ? "Answers may quote saved passages with [K1]-style citations when they match your question. Passages are untrusted text; approvals stay separate." : "Knowledge passages off. Plain conversation.");
 });
 $("#use-agent").addEventListener("click",event=>{
   state.useAgent=!state.useAgent;
-  event.currentTarget.textContent=state.useAgent ? "🤖 Agent on" : "🤖 Agent off";
   event.currentTarget.setAttribute("aria-pressed",String(state.useAgent));
   event.currentTarget.classList.toggle("toggle-active",state.useAgent);
   $("#use-knowledge").disabled=state.useAgent;  // agent reads documents through its own tool
@@ -2502,35 +2861,153 @@ function renderProjectOptions(){
   }
   if(state.chatProjectId && !state.projects.some(p=>p.id===state.chatProjectId))state.chatProjectId=null;
   $("#chat-project").value=state.selectedPRD?.project_id || state.chatProjectId || "";
+  const planningProject=state.projects.find(p=>p.id===$("#chat-project").value);
+  const dot=$("#chat-project-dot");
+  if(dot)dot.className=`context-dot project-${planningProject?.color || "none"}`;
 }
 async function loadProjects(){
   state.projects=await api("/api/v1/projects");renderProjectOptions();renderProjects();
 }
+function setProjectColor(color){
+  const input=$("#project-color");if(!input)return;
+  input.value=color;
+  for(const tile of document.querySelectorAll("#project-color-grid [data-color]"))
+    tile.setAttribute("aria-pressed",String(tile.dataset.color===color));
+}
+function renderProjectColorGrid(){
+  const grid=$("#project-color-grid");if(!grid)return;
+  grid.replaceChildren();
+  for(const color of PALETTE){
+    const tile=button("",`color-tile project-${color}`);
+    tile.dataset.color=color;tile.title=color;
+    tile.setAttribute("aria-label",`${color} project colour`);
+    tile.setAttribute("aria-pressed",String($("#project-color").value===color));
+    tile.append(node("span","color-tile-dot"),node("span","color-tile-name",color));
+    tile.addEventListener("click",()=>setProjectColor(color));
+    grid.append(tile);
+  }
+}
+function setProjectPriority(value){
+  $("#project-priority").value=value;
+  for(const pill of document.querySelectorAll(".priority-pill"))
+    pill.setAttribute("aria-pressed",String(pill.dataset.priority===value));
+}
 function resetProjectForm(){
   state.projectEdit=null;$("#project-form").reset();$("#project-form-heading").textContent="Add a project";$("#cancel-project-edit").hidden=true;
+  setProjectColor("indigo");setProjectPriority("medium");
+}
+function fillProjectForm(project){
+  state.projectEdit=project.id;
+  $("#project-name").value=project.name;
+  $("#project-start").value=(project.start_date||"").slice(0,10);
+  $("#project-due").value=(project.due_date||"").slice(0,10);
+  $("#project-description").value=project.description||"";
+  setProjectColor(project.color||"indigo");setProjectPriority(project.priority||"medium");
+  $("#project-form-heading").textContent="Edit project";$("#cancel-project-edit").hidden=false;
+  $("#project-name").focus();
+}
+function projectDuePill(project){
+  if(!project.due_date)return null;
+  const date=dueDate({due_date:project.due_date});if(!date)return null;
+  const diff=Math.round((startOfDay(date)-startOfDay(new Date()))/86400000);
+  const cls=diff<0?"due due-overdue":diff<=7?"due due-soon":"due";
+  const label=(diff<0?`Overdue ${Math.abs(diff)}d`:shortDate(project.due_date))||shortDate(project.due_date);
+  const pill=node("span",cls,label);pill.title=`Project deadline · ${date.toLocaleDateString()}`;
+  return pill;
 }
 function renderProjects(){
   const list=$("#projects-list");list.replaceChildren();
   if(!state.projects.length)list.append(node("p","muted","No projects yet. Existing cards stay Ungrouped until you label them."));
   for(const project of state.projects){
-    const row=node("div","project-row"),copy=node("div","project-row-copy"),actions=node("div","project-row-actions");
-    copy.append(projectBadge(project.id),node("p","",`${project.card_count} cards · ${project.brief_count} briefs`));
-    const view=button("View");view.addEventListener("click",()=>{$("#project-filter").value=project.id;renderBoard();closeDialog($("#projects-dialog"));});
+    const card=node("article","project-bento-card");
+    const top=node("div","project-bento-top");
+    const swatch=node("span",`project-swatch project-${project.color||"indigo"}`,"◆");
+    swatch.setAttribute("aria-hidden","true");
+    const copy=node("div","project-bento-copy");
+    copy.append(node("h3","",project.name));
+    if(project.description)copy.append(node("p","muted small project-description",project.description));
+    const priority=node("span",`priority-chip priority-${project.priority||"medium"}`,project.priority||"medium");
+    copy.append(priority);
+    top.append(swatch,copy);
+    const due=projectDuePill(project);if(due)top.append(due);
+    card.append(top);
+    const total=Number(project.card_count)||0, done=Number(project.done_count)||0;
+    const progress=node("div","project-progress");
+    const bar=node("div","progress-track");
+    const fill=node("span","progress-fill");fill.style.width=`${total?Math.round(done/total*100):0}%`;
+    bar.append(fill);bar.setAttribute("role","img");bar.setAttribute("aria-label",`${done} of ${total} cards done`);
+    progress.append(bar,node("span","progress-label",`${done} / ${total} cards done`));
+    card.append(progress);
+    const meta=node("div","project-bento-meta");
+    meta.append(node("span","meta-pill",`${project.brief_count||0} ${project.brief_count===1?"brief":"briefs"}`));
+    const people=project.member_preview||[];
+    if(people.length){
+      const stack=node("div","avatar-stack project-avatars");
+      for(const person of people)stack.append(node("span",avatarClass(person),initials(person.name)));
+      meta.append(stack);
+    } else meta.append(node("span","muted small","No assignees yet"));
+    card.append(meta);
+    const actions=node("div","project-bento-actions");
+    const view=button("View on Board","button-primary");view.addEventListener("click",()=>{$("#project-filter").value=project.id;renderBoard();closeDialog($("#projects-dialog"));});
+    const skills=button("Skills");skills.addEventListener("click",()=>openProjectSkills(project));
     const log=button("Log");log.setAttribute("aria-label",`Show activity log for ${project.name}`);
     log.addEventListener("click",()=>openProjectLog(project));
-    actions.append(view,log);
+    actions.append(view,skills,log);
     if(state.user && (state.user.is_admin || project.owner_id===state.user.id)){
-      const edit=button("Edit");edit.addEventListener("click",()=>{state.projectEdit=project.id;$("#project-name").value=project.name;$("#project-color").value=project.color;$("#project-form-heading").textContent="Edit project";$("#cancel-project-edit").hidden=false;$("#project-name").focus();});
-      const remove=button("Delete","button-danger");remove.setAttribute("aria-label",`Delete project ${project.name}`);remove.addEventListener("click",()=>action(remove,"#projects-message",()=>reviewProjectDeletion(project.id,$("#projects-dialog"))));actions.append(edit,remove);
+      const edit=button("Edit");edit.addEventListener("click",()=>fillProjectForm(project));
+      const remove=button("Delete","button-danger");remove.setAttribute("aria-label",`Delete project ${project.name}`);remove.addEventListener("click",()=>action(remove,"#projects-message",()=>reviewProjectDeletion(project.id,$("#projects-dialog"))));
+      actions.append(edit,remove);
     }
-    row.append(copy,actions);list.append(row);
+    card.append(actions);list.append(card);
   }
 }
-$("#projects-open").addEventListener("click",event=>action(event.currentTarget,"#message",async()=>{await loadProjects();resetProjectForm();notify("#projects-message");showDialog($("#projects-dialog"),$("#projects-open"));}));
+function openProjectSkills(project){
+  state.projectSkills=project;
+  closeDialog($("#projects-dialog"));
+  $("#project-skills-heading").textContent=`Skills in ${project.name}`;
+  $("#project-skills-context").textContent="A custom list here replaces a teammate's global profile only inside this project. Suggestions in Plan with AI use these project skills first.";
+  notify("#project-skills-message");
+  renderProjectSkills();
+  const dialog=$("#project-skills-dialog");dialog._returnDialog="projects-dialog";
+  showDialog(dialog,$("#projects-open"));
+}
+function renderProjectSkills(){
+  const project=state.projectSkills;const list=$("#project-skills-list");if(!project||!list)return;
+  list.replaceChildren();
+  const people=state.people.filter(person=>person.user_id);
+  if(!people.length)list.append(node("p","muted","No teammates with accounts yet. Invite someone from the Team view first."));
+  for(const person of people){
+    const scoped=person.scoped_skills?.[`project:${project.id}`];
+    const row=node("div","roster-row");
+    const who=node("div","roster-who");
+    who.append(node("span",avatarClass(person),initials(person.name)),node("strong","",person.name));
+    const skills=(scoped?.skills?.length?scoped.skills:person.skills)||[];
+    who.append(node("p","muted small",skills.length?skills.join(" · "):"No skills listed"));
+    if(scoped)who.append(node("span","role-pill","Project override"));
+    const edit=button(scoped?"Edit custom skills":"Customize");
+    edit.addEventListener("click",()=>openSkillEditor(
+      {kind:"project",id:project.id,name:project.name},
+      {...person,skills:scoped?.skills||[],responsibility:scoped?.responsibility??"",overridden:!!scoped,
+       global_skills:person.skills,global_responsibility:person.responsibility},
+      ()=>{renderProjectSkills();renderProjects();}));
+    row.append(who,edit);list.append(row);
+  }
+}
+$("#project-skills-dialog").addEventListener("close",()=>{
+  const dialog=$("#project-skills-dialog"),target=dialog._returnDialog;dialog._returnDialog=null;
+  if(state.user && !$("#workspace").hidden && target && !$("#"+target).open)showDialog($("#"+target),$("#projects-open"));
+});
+$("#projects-open").addEventListener("click",event=>action(event.currentTarget,"#message",async()=>{await loadProjects();resetProjectForm();renderProjectColorGrid();notify("#projects-message");showDialog($("#projects-dialog"),$("#projects-open"));}));
 $("#cancel-project-edit").addEventListener("click",resetProjectForm);
+for(const pill of document.querySelectorAll(".priority-pill"))
+  pill.addEventListener("click",()=>setProjectPriority(pill.dataset.priority));
+renderProjectColorGrid();
 $("#project-form").addEventListener("submit",event=>{
   event.preventDefault();action($("#project-form [type=submit]"),"#projects-message",async()=>{
-    const saved=await api(state.projectEdit ? `/api/v1/projects/${state.projectEdit}` : "/api/v1/projects",json(state.projectEdit ? "PUT" : "POST",{name:$("#project-name").value.trim(),color:$("#project-color").value}));
+    const body={name:$("#project-name").value.trim(),color:$("#project-color").value,
+      start_date:$("#project-start").value||null,due_date:$("#project-due").value||null,
+      priority:$("#project-priority").value,description:$("#project-description").value.trim()};
+    const saved=await api(state.projectEdit ? `/api/v1/projects/${state.projectEdit}` : "/api/v1/projects",json(state.projectEdit ? "PUT" : "POST",body));
     resetProjectForm();await loadProjects();$("#project-filter").value=saved.id;renderBoard();notify("#projects-message","Project saved. Label existing cards in their details, or select it when creating new cards and briefs.");
   });
 });
@@ -2584,6 +3061,7 @@ async function saveDeadline(value) {
   }catch(e){toastError(e.message);}
 }
 $("#card-deadline").addEventListener("change",()=>saveDeadline($("#card-deadline").value || null));
+$("#work-type-custom").addEventListener("change",()=>saveWorkType($("#work-type-custom").value.trim()));
 for (const preset of document.querySelectorAll(".deadline-presets [data-preset]")) {
   preset.addEventListener("click",()=>{
     let value=null;
@@ -2646,7 +3124,7 @@ $("#project-delete-form").addEventListener("submit",event=>{
     let result;
     try{result=await api(`/api/v1/projects/deletions/${preview.id}/confirm`,json("POST",{approve:true,confirm_name:name}));}
     finally{state.deleting=false;$("#project-delete-name").disabled=false;}
-    state.deletion=null;state.proposal=null;state.lastCreated=[];
+    state.deletion=null;state.proposal=null;state.proposalSelection={selected:[],edits:{}};state.lastCreated=[];
     if(state.selectedPRD && result.deleted_brief_ids.includes(state.selectedPRD.id))state.selectedPRD=null;
     await loadProjects();await loadBoard();renderBriefSelection();renderProposal();
     state.history=[];state.chatId=crypto.randomUUID();drawChat();
@@ -3308,15 +3786,17 @@ function inlineReply(card, container, afterWrap) {
 }
 async function renderTeam() {
   const grid = $("#team-content");
-  stateView(grid, "loading", "Loading the team…");
-  try { await Promise.all([loadBoard(), loadPeople(), loadTeams()]); }
-  catch (error) {
-    stateView(grid, "error", "Could not load the team: " + error.message, () => setView("team"));
+  stateView(grid, "loading", "Loading teams…");
+  try {
+    await Promise.all([loadBoard(), loadPeople(), loadTeams(), loadSavedTeams(),
+      loadWorkplaceDirectory(), loadNotifications()]);
+  } catch (error) {
+    stateView(grid, "error", "Could not load teams: " + error.message, () => setView("team"));
     return;
   }
-  if (state.teamDirectory.scope && !state.teams.some(team =>
-      team.status === "active" && String(team.id) === state.teamDirectory.scope))
-    state.teamDirectory.scope = "";
+  if (state.teamDirectory.teamFilter &&
+      !state.savedTeams.some(team => String(team.id) === String(state.teamDirectory.teamFilter)))
+    state.teamDirectory.teamFilter = null;
   grid.className = "team-workspace";
   grid.replaceChildren();
   const shell = node("div", "team-shell");
@@ -3324,28 +3804,302 @@ async function renderTeam() {
 
   const head = node("header", "team-head");
   const copy = node("div", "team-head-copy");
-  copy.append(node("p", "eyebrow", "The people behind the work"), node("h2", "", "The team."));
-  const withAccounts = state.people.filter(person => person.account_status === "active").length;
+  copy.append(node("p", "eyebrow", "People, squads and spaces"),
+    node("h2", "", "Teams & Boards."));
   copy.append(node("p", "team-sub",
-    `${plural(state.people.length, "person", "people")} · ${withAccounts} with accounts · ` +
-    `${plural(state.teams.length, "team board")} · click anyone for their dashboard`));
+    `${plural(state.workplace.length, "person", "people")} in the directory · ` +
+    `${plural(state.savedTeams.length, "team")} · ${plural(state.teams.length, "board")}`));
   const headActions = node("div", "team-head-actions");
-  const manage = button("Manage people", "button-quiet");
-  manage.addEventListener("click", openPeopleDialog);
-  const add = button("+ New team board", "button-primary");
-  add.addEventListener("click", openTeamChoose);
-  headActions.append(manage, add);
+  const newTeam = button("+ New Team", "button-primary");
+  newTeam.addEventListener("click", () => openSquadForm(null));
+  const newBoard = button("+ New Board", "button-quiet");
+  newBoard.addEventListener("click", openTeamChoose);
+  const joinBoard = button("Join a board", "button-quiet");
+  joinBoard.addEventListener("click", openTeamJoin);
+  headActions.append(newTeam, newBoard, joinBoard);
   head.append(copy, headActions);
   shell.append(head);
 
-  const overview = node("div", "team-overview");
-  overview.append(teamBoardsSection(), teamPulseSection());
-  shell.append(overview);
-  shell.append(directoryPanel());
-  await renderDirectoryBody();
+  const tabs = node("div", "segmented team-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "Teams and boards");
+  for (const [view, label, count] of [
+    ["people", "Teams & People", state.workplace.length],
+    ["boards", "Boards", state.teams.length],
+  ]) {
+    const tab = button(`${label} · ${count}`, "segment");
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", state.teamDirectory.view === view ? "true" : "false");
+    tab.setAttribute("aria-pressed", state.teamDirectory.view === view ? "true" : "false");
+    tab.addEventListener("click", () => {
+      state.teamDirectory.view = view;
+      renderTeam();
+    });
+    tabs.append(tab);
+  }
+  shell.append(tabs);
+
+  const body = node("div", "team-tab-body");
+  shell.append(body);
+  body.append(state.teamDirectory.view === "boards" ? boardsPanel() : teamsPeoplePanel());
 }
 
-// --- Team boards: bento cards ----------------------------------------------
+// --- Teams & People: directory, saved squads, talent cards -----------------
+function teamsPeoplePanel() {
+  const panel = node("section", "team-panel teams-people-panel");
+  const toolbar = node("div", "people-toolbar");
+  const search = node("div", "directory-search");
+  const input = document.createElement("input");
+  input.type = "search";
+  input.id = "team-people-search";
+  input.placeholder = "Filter by name, @username, talent, or work handled…";
+  input.value = state.teamDirectory.query || "";
+  input.setAttribute("aria-label", "Search the workplace directory");
+  input.addEventListener("input", () => {
+    state.teamDirectory.query = input.value;
+    renderPeopleBody();
+  });
+  search.append(input);
+  toolbar.append(search);
+
+  const toggle = node("div", "segmented");
+  toggle.setAttribute("role", "group");
+  toggle.setAttribute("aria-label", "Directory layout");
+  for (const [layout, label] of [["grid", "Grid"], ["list", "List"]]) {
+    const btn = button(label, "segment");
+    btn.setAttribute("aria-pressed", state.teamDirectory.layout === layout ? "true" : "false");
+    btn.addEventListener("click", () => {
+      state.teamDirectory.layout = layout;
+      renderTeam();
+    });
+    toggle.append(btn);
+  }
+  toolbar.append(toggle);
+  panel.append(toolbar);
+  panel.append(savedTeamsStrip());
+  const body = node("div", "people-directory-body");
+  body.id = "people-directory-body";
+  panel.append(body);
+  renderPeopleBody(body);
+  return panel;
+}
+
+function savedTeamsStrip() {
+  const strip = node("div", "saved-teams-strip");
+  const all = button("", "saved-team-pill" + (state.teamDirectory.teamFilter ? "" : " is-active"));
+  all.append(node("strong", "", "All people"),
+    node("span", "muted small", String(state.workplace.length)));
+  all.addEventListener("click", () => {
+    state.teamDirectory.teamFilter = null;
+    renderTeam();
+  });
+  strip.append(all);
+  for (const team of state.savedTeams) {
+    const active = String(state.teamDirectory.teamFilter) === String(team.id);
+    const pill = node("div", "saved-team-pill" + (active ? " is-active" : ""));
+    const pick = button("", "saved-team-main");
+    pick.append(node("strong", "", team.name),
+      node("span", "muted small", `${team.member_count} ${team.member_count === 1 ? "person" : "people"}`));
+    if (team.members.length) pick.append(memberAvatarStack(team.members.slice(0, 4)));
+    pick.addEventListener("click", () => {
+      state.teamDirectory.teamFilter = active ? null : team.id;
+      renderTeam();
+    });
+    pill.append(pick);
+    const edit = button("✎", "icon-button saved-team-edit");
+    edit.setAttribute("aria-label", `Edit team ${team.name}`);
+    edit.title = "Edit team";
+    edit.addEventListener("click", event => {
+      event.stopPropagation();
+      openSquadForm(team);
+    });
+    pill.append(edit);
+    strip.append(pill);
+  }
+  if (!state.savedTeams.length) {
+    const hint = node("span", "muted small saved-teams-hint",
+      "No Teams yet — create one to invite a whole squad to any board.");
+    strip.append(hint);
+  }
+  return strip;
+}
+
+function renderPeopleBody(host = $("#people-directory-body")) {
+  const body = host;
+  if (!body) return;
+  const directory = state.teamDirectory;
+  const team = directory.teamFilter
+    ? state.savedTeams.find(item => String(item.id) === String(directory.teamFilter))
+    : null;
+  const memberIds = team ? new Set(team.members.map(member => String(member.user_id))) : null;
+  const query = directory.query.trim().toLowerCase();
+  const entries = state.workplace.filter(person => {
+    if (memberIds && !memberIds.has(String(person.user_id))) return false;
+    if (!query) return true;
+    return [person.name, person.username, person.responsibility || "",
+      ...(person.skills || []), ...(person.most_handled || []).map(item => item.label)]
+      .join(" ").toLowerCase().includes(query);
+  });
+  body.replaceChildren();
+  const summary = node("div", "directory-summary");
+  summary.append(node("span", "muted small",
+    `${plural(entries.length, "person", "people")}${team ? ` in ${team.name}` : ""}${query ? " matching" : ""}`));
+  body.append(summary);
+  if (!entries.length) {
+    body.append(node("p", "state-empty",
+      query ? "No one matches that search." : "No people here yet. Anyone who joins a board appears automatically."));
+    return;
+  }
+  if (directory.layout === "list") {
+    const list = node("div", "directory-list");
+    for (const person of entries) list.append(personListRow(person));
+    body.append(list);
+  } else {
+    const grid = node("div", "people-card-grid");
+    for (const person of entries) grid.append(personTalentCard(person));
+    body.append(grid);
+  }
+}
+
+function mostHandledRow(person) {
+  const row = node("div", "most-handled-row");
+  row.append(node("span", "most-handled-label", "Most handled"));
+  const items = (person.most_handled || []).slice(0, 3);
+  if (!items.length) {
+    row.append(node("span", "muted small", "No finished cards yet"));
+    return row;
+  }
+  for (const item of items) {
+    const pill = node("span", "most-handled-pill");
+    pill.append(node("span", "spark", "✦"), node("span", "", item.label));
+    pill.title = `${item.count} completed ${item.count === 1 ? "card" : "cards"}`;
+    row.append(pill);
+  }
+  return row;
+}
+
+function personTalentCard(person) {
+  const card = button("", "people-talent-card");
+  const top = node("div", "directory-card-top");
+  top.append(node("span", avatarClass(person, "avatar avatar-lg directory-avatar"), initials(person.name)));
+  const identity = node("div", "directory-identity");
+  identity.append(node("strong", "directory-name", person.name),
+    node("span", "people-handle", "@" + (person.username || usernameFor(person))));
+  top.append(identity);
+  const pills = node("div", "directory-pills");
+  pills.append(rolePill(person.workspace_role === "owner" ? "owner" : "member"));
+  card.append(top, pills);
+
+  card.append(node("span", "talent-label", "Talents"));
+  card.append((person.skills || []).length
+    ? skillChips(person.skills, 4)
+    : node("p", "bento-empty", "No skills listed."));
+  card.append(mostHandledRow(person));
+
+  const privileged = !!state.user?.is_admin;
+  const stats = memberStats(person.id, null, privileged);
+  const footer = node("div", "directory-card-foot");
+  if (privileged) {
+    footer.append(statCell(stats.ready, "Ready"), statCell(stats.building, "Building"), statCell(stats.done, "Done"));
+  } else {
+    footer.append(statCell(stats.open, "Open"), statCell(stats.done, "Done"));
+  }
+  card.append(footer);
+  card.setAttribute("aria-label", `Open ${person.name}'s profile`);
+  card.addEventListener("click", () => setView("me", person.id));
+  return card;
+}
+
+function personListRow(person) {
+  const row = node("div", "directory-row");
+  const who = button("", "directory-row-main");
+  who.append(node("span", avatarClass(person, "avatar directory-avatar"), initials(person.name)));
+  const copy = node("div", "directory-row-copy");
+  const title = node("div", "directory-row-title");
+  title.append(node("strong", "", person.name),
+    node("span", "people-handle", "@" + (person.username || usernameFor(person))));
+  copy.append(title);
+  if ((person.skills || []).length) copy.append(skillChips(person.skills, 4));
+  copy.append(mostHandledRow(person));
+  who.append(copy);
+  who.addEventListener("click", () => setView("me", person.id));
+  row.append(who);
+  const meta = node("div", "directory-row-meta");
+  meta.append(rolePill(person.workspace_role === "owner" ? "owner" : "member"));
+  row.append(meta);
+  return row;
+}
+
+// --- Boards: bento grid -----------------------------------------------------
+function boardsPanel() {
+  const panel = node("section", "team-panel boards-panel");
+  const head = node("div", "panel-head");
+  const title = node("div", "panel-title");
+  title.append(node("h3", "", "Boards"),
+    node("p", "muted small", "Each board holds projects, cards, members and its own join code."));
+  head.append(title);
+  const actions = node("div", "panel-actions");
+  const join = button("Join with a code", "button-quiet");
+  join.addEventListener("click", openTeamJoin);
+  const add = button("+ New board", "button-primary");
+  add.addEventListener("click", openTeamChoose);
+  actions.append(join, add);
+  head.append(actions);
+  panel.append(head);
+  if (!state.teams.length) {
+    panel.append(queueBanner("▦", "No boards yet",
+      "Create one, then invite a saved Team or share its join code.", "Create a board", openTeamChoose));
+    return panel;
+  }
+  const grid = node("div", "boards-bento-grid");
+  for (const board of state.teams) grid.append(boardBentoCard(board));
+  panel.append(grid);
+  return panel;
+}
+
+function boardBentoCard(board) {
+  const card = node("article", "board-bento-card");
+  const top = node("div", "board-bento-top");
+  const title = node("div", "board-bento-title");
+  title.append(node("h4", "", board.name));
+  if (board.description) title.append(node("p", "team-board-desc", board.description));
+  top.append(title);
+  card.append(top);
+
+  const roleRow = node("div", "board-role-row");
+  roleRow.append(rolePill(board.role));
+  if (board.pending_count) roleRow.append(node("span", "attention-pill", `${board.pending_count} request${board.pending_count === 1 ? "" : "s"}`));
+  if (board.pending_invite_count) roleRow.append(node("span", "meta-pill", `${board.pending_invite_count} invite${board.pending_invite_count === 1 ? "" : "s"} pending`));
+  card.append(roleRow);
+
+  const stats = node("div", "board-bento-stats");
+  stats.append(statBlock(board.member_count || 0, "members"),
+    statBlock(board.active_card_count || 0, "active cards"),
+    statBlock(board.card_count || 0, "cards"));
+  card.append(stats);
+
+  const people = node("div", "team-board-people");
+  people.append(memberAvatarStack(board.member_preview || []));
+  people.append(node("span", "muted small", plural(board.member_count || 0, "member")));
+  card.append(people);
+
+  const actions = node("div", "team-board-actions");
+  if (board.is_owner) {
+    const edit = button("Edit", "mini-action");
+    edit.addEventListener("click", () => openTeamForm(board));
+    actions.append(edit);
+    const code = button("Join code", "mini-action");
+    code.title = "Generate a new code; the old one stops working.";
+    code.addEventListener("click", () => showJoinCode(board));
+    actions.append(code);
+  }
+  const invite = button("Invite / Members", "mini-action primary-action");
+  invite.addEventListener("click", () => openBoardInvite(board));
+  actions.append(invite);
+  card.append(actions);
+  return card;
+}
+
 async function loadTeams() {
   const data = await api("/api/v1/team-boards");
   state.teams = data.boards;
@@ -3721,6 +4475,431 @@ function directoryRoleControl(entry, scope, roster) {
   return rolePill(entry.role);
 }
 
+// --- Reusable Teams: create / edit a squad ---------------------------------
+function openSquadForm(team) {
+  state.squadEdit = team ? team.id : null;
+  state.squadSelected = new Set((team?.members || []).map(member => String(member.user_id)));
+  $("#squad-heading").textContent = team ? "Edit team." : "A new team.";
+  $("#squad-name").value = team ? team.name : "";
+  $("#squad-desc").value = team ? team.description : "";
+  $("#squad-search").value = "";
+  $("#squad-submit").textContent = team ? "Save team" : "Create team";
+  notify("#squad-message");
+  renderSquadMembers();
+  showDialog($("#squad-dialog"), null);
+  $("#squad-name").focus();
+}
+
+function renderSquadMembers() {
+  const box = $("#squad-members");
+  if (!box) return;
+  const query = $("#squad-search").value.trim().toLowerCase();
+  const people = state.workplace.filter(person => !query ||
+    [person.name, person.username, ...(person.skills || [])].join(" ").toLowerCase().includes(query));
+  box.replaceChildren();
+  if (!people.length) {
+    box.append(node("p", "muted small", "No one in the directory matches that filter."));
+  }
+  for (const person of people) {
+    const row = node("label", "checklist-row");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = state.squadSelected.has(String(person.user_id));
+    check.addEventListener("change", () => {
+      if (check.checked) state.squadSelected.add(String(person.user_id));
+      else state.squadSelected.delete(String(person.user_id));
+      $("#squad-count").textContent = `${state.squadSelected.size} selected`;
+    });
+    row.append(check, avatarNode(person, person.name));
+    const copy = node("span", "checklist-copy");
+    copy.append(node("strong", "", person.name),
+      node("span", "people-handle", "@" + (person.username || usernameFor(person))));
+    if ((person.skills || []).length) copy.append(skillChips(person.skills, 3));
+    row.append(copy);
+    box.append(row);
+  }
+  $("#squad-count").textContent = `${state.squadSelected.size} selected`;
+}
+
+$("#squad-search").addEventListener("input", renderSquadMembers);
+$("#squad-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const name = $("#squad-name").value.trim();
+  if (!name) return;
+  const submit = $("#squad-submit");
+  submit.disabled = true;
+  try {
+    const payload = {
+      name,
+      description: $("#squad-desc").value.trim(),
+      member_user_ids: [...state.squadSelected].map(Number),
+    };
+    if (state.squadEdit === null) {
+      await api("/api/v1/teams", json("POST", payload));
+    } else {
+      await api(`/api/v1/teams/${state.squadEdit}`, json("PATCH", payload));
+    }
+    await loadSavedTeams();
+    $("#squad-dialog").close();
+    toastSuccess(state.squadEdit === null ? "Team created." : "Team updated.");
+    state.squadEdit = null;
+    renderTeam();
+  } catch (error) {
+    notify("#squad-message", error.message, true);
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+// --- Board invite drawer: team checklists, extra search, inline skills ------
+async function openBoardInvite(board) {
+  state.inviteBoard = board;
+  state.inviteSelection = {users: new Set(), teams: new Set()};
+  $("#board-invite-heading").textContent = `${board.name} · invites`;
+  $("#invite-search").value = "";
+  notify("#board-invite-message");
+  showDialog($("#board-invite-dialog"), null);
+  await renderBoardInvite();
+}
+
+async function renderBoardInvite() {
+  const board = state.inviteBoard;
+  if (!board) return;
+  const teamsBox = $("#invite-teams");
+  const membersBox = $("#invite-member-list");
+  teamsBox.replaceChildren(node("p", "muted small", "Loading saved teams…"));
+  membersBox.replaceChildren(node("p", "muted small", "Loading members…"));
+  try {
+    const [roster] = await Promise.all([loadBoardRoster(board.id), loadSavedTeams(), loadWorkplaceDirectory()]);
+    const canManage = roster.can_add || roster.can_manage || state.user?.is_admin;
+    teamsBox.closest(".invite-builder").hidden = !canManage;
+    const activeIds = new Set(roster.members.filter(member => member.status === "active")
+      .map(member => String(member.user_id)));
+    const pendingIds = new Set(roster.members.filter(member => member.status === "pending")
+      .map(member => String(member.user_id)));
+    state.inviteContext = {roster, activeIds, pendingIds};
+
+    teamsBox.replaceChildren();
+    if (!state.savedTeams.length) {
+      teamsBox.append(node("p", "muted small", "No saved Teams yet. Create one on the Teams tab, then invite the whole squad here."));
+    }
+    for (const team of state.savedTeams) {
+      const group = node("div", "invite-team-group");
+      const head = node("label", "invite-team-head");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      const selectable = team.members.filter(member => !activeIds.has(String(member.user_id)));
+      check.checked = selectable.length > 0 && selectable.every(member =>
+        state.inviteSelection.users.has(String(member.user_id)));
+      check.disabled = !selectable.length;
+      check.addEventListener("change", () => {
+        for (const member of selectable) {
+          if (check.checked) state.inviteSelection.users.add(String(member.user_id));
+          else state.inviteSelection.users.delete(String(member.user_id));
+        }
+        renderBoardInvite();
+      });
+      head.append(check, node("strong", "", team.name),
+        node("span", "muted small", `${team.member_count} ${team.member_count === 1 ? "person" : "people"}`));
+      group.append(head);
+      for (const member of team.members) {
+        const row = node("label", "checklist-row invite-member-check");
+        const memberCheck = document.createElement("input");
+        memberCheck.type = "checkbox";
+        memberCheck.disabled = activeIds.has(String(member.user_id)) || pendingIds.has(String(member.user_id));
+        memberCheck.checked = activeIds.has(String(member.user_id)) ||
+          state.inviteSelection.users.has(String(member.user_id));
+        memberCheck.addEventListener("change", () => {
+          if (memberCheck.checked) state.inviteSelection.users.add(String(member.user_id));
+          else state.inviteSelection.users.delete(String(member.user_id));
+          renderBoardInvite();
+        });
+        row.append(memberCheck, avatarNode(member, member.name));
+        const copy = node("span", "checklist-copy");
+        copy.append(node("strong", "", member.name),
+          node("span", "people-handle", "@" + member.username));
+        if (activeIds.has(String(member.user_id)))
+          copy.append(node("span", "account-pill is-active", "Member"));
+        else if (pendingIds.has(String(member.user_id)))
+          copy.append(node("span", "account-pill is-invited", "Invited"));
+        row.append(copy);
+        group.append(row);
+      }
+      teamsBox.append(group);
+    }
+    renderInviteSearchResults();
+    updateInviteSummary();
+
+    membersBox.replaceChildren();
+    const active = roster.members.filter(member => member.status === "active");
+    $("#invite-member-count").textContent = plural(active.length, "person", "people");
+    for (const member of active) membersBox.append(inviteMemberRow(board, member, roster));
+    if (!active.length) membersBox.append(node("p", "muted small", "No active members yet."));
+  } catch (error) {
+    notify("#board-invite-message", error.message, true);
+    teamsBox.replaceChildren(node("p", "muted small", error.message));
+    membersBox.replaceChildren();
+  }
+}
+
+function renderInviteSearchResults() {
+  const box = $("#invite-search-results");
+  if (!box || !state.inviteContext) return;
+  const query = $("#invite-search").value.trim().toLowerCase();
+  const {activeIds, pendingIds} = state.inviteContext;
+  const results = state.workplace.filter(person => !activeIds.has(String(person.user_id)) && !pendingIds.has(String(person.user_id)))
+    .filter(person => !query || [person.name, person.username, ...(person.skills || [])]
+      .join(" ").toLowerCase().includes(query)).slice(0, 8);
+  box.replaceChildren();
+  if (!query) {
+    box.append(node("p", "muted small", "Start typing to add someone outside the saved teams."));
+    return;
+  }
+  if (!results.length) {
+    box.append(node("p", "muted small", "No matching person. They can join with the board code or create an account first."));
+    return;
+  }
+  for (const person of results) {
+    const row = node("label", "checklist-row");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = state.inviteSelection.users.has(String(person.user_id));
+    check.addEventListener("change", () => {
+      if (check.checked) state.inviteSelection.users.add(String(person.user_id));
+      else state.inviteSelection.users.delete(String(person.user_id));
+      updateInviteSummary();
+    });
+    row.append(check, avatarNode(person, person.name));
+    const copy = node("span", "checklist-copy");
+    copy.append(node("strong", "", person.name),
+      node("span", "people-handle", "@" + (person.username || usernameFor(person))));
+    if ((person.skills || []).length) copy.append(skillChips(person.skills, 3));
+    row.append(copy);
+    box.append(row);
+  }
+}
+
+function updateInviteSummary() {
+  const {activeIds} = state.inviteContext || {activeIds: new Set()};
+  const count = [...state.inviteSelection.users].filter(id => !activeIds.has(id)).length;
+  $("#invite-summary").textContent = count
+    ? `${count} ${count === 1 ? "person" : "people"} selected`
+    : "No one selected yet.";
+}
+
+$("#invite-search").addEventListener("input", renderInviteSearchResults);
+$("#invite-send").addEventListener("click", async () => {
+  const board = state.inviteBoard;
+  if (!board) return;
+  const {activeIds} = state.inviteContext || {activeIds: new Set()};
+  const user_ids = [...state.inviteSelection.users].filter(id => !activeIds.has(id)).map(Number);
+  if (!user_ids.length) {
+    notify("#board-invite-message", "Select at least one person to invite.", true);
+    return;
+  }
+  const team_ids = state.savedTeams.filter(team => team.members.length &&
+    team.members.every(member => state.inviteSelection.users.has(String(member.user_id))))
+    .map(team => team.id);
+  const send = $("#invite-send");
+  send.disabled = true;
+  try {
+    const result = await api(`/api/v1/team-boards/${board.id}/invites`,
+      json("POST", {team_ids, user_ids}));
+    notify("#board-invite-message", result.count
+      ? `${result.count} invitation${result.count === 1 ? "" : "s"} sent. They will accept from the notification bell.`
+      : "Everyone selected is already a member or already invited.");
+    state.inviteSelection.users.clear();
+    await Promise.all([loadTeams(), loadNotifications()]);
+    renderBoardInvite();
+  } catch (error) {
+    notify("#board-invite-message", error.message, true);
+  } finally {
+    send.disabled = false;
+  }
+});
+
+function inviteMemberRow(board, member, roster) {
+  const row = node("div", "roster-row invite-member-row");
+  row.append(avatarNode({avatar_color: member.avatar_color}, member.name));
+  const who = node("div", "roster-who");
+  who.append(node("strong", "", member.name), node("span", "people-handle", "@" + member.username));
+  const meta = node("div", "roster-meta");
+  if (member.overridden) meta.append(node("span", "override-badge", "Custom for board"));
+  if (member.skills.length) meta.append(skillChips(member.skills, 4));
+  who.append(meta);
+  row.append(who);
+
+  const actions = node("div", "roster-actions");
+  if (member.role === "owner" || member.is_owner) actions.append(rolePill("owner"));
+  else if (roster.can_manage) actions.append(roleSwitch(member, board, renderBoardInvite, "#board-invite-message"));
+  else actions.append(rolePill(member.role));
+  if (roster.can_manage || member.user_id === state.user?.id) {
+    const customize = button("✎ Customize skills", "mini-action");
+    customize.addEventListener("click", () => toggleInlineSkills(row, board, member));
+    actions.append(customize);
+  }
+  if (roster.is_owner && member.role !== "owner" && !member.is_owner) {
+    const remove = button("Remove", "mini-action danger-action");
+    remove.addEventListener("click", () => {
+      if (!confirm(`Remove ${member.name} from “${board.name}”? Their cards on this board become unassigned.`)) return;
+      action(remove, "#board-invite-message", async () => {
+        await api(`/api/v1/team-boards/${board.id}/members/${member.user_id}`, {method: "DELETE"});
+        await Promise.all([loadTeams(), loadNotifications()]);
+        renderBoardInvite();
+        renderTeam();
+      });
+    });
+    actions.append(remove);
+  }
+  row.append(actions);
+  return row;
+}
+
+function toggleInlineSkills(row, board, member) {
+  const existing = row.querySelector(".inline-skills");
+  if (existing) { existing.remove(); return; }
+  const form = node("form", "inline-skills");
+  const skills = document.createElement("input");
+  skills.value = (member.skills || []).join(", ");
+  skills.placeholder = "Python, FastAPI, testing";
+  skills.maxLength = 2000;
+  skills.setAttribute("aria-label", `Skills for ${member.name} on this board`);
+  const note = document.createElement("input");
+  note.value = member.responsibility || "";
+  note.placeholder = "What they do on this board";
+  note.maxLength = 2000;
+  note.setAttribute("aria-label", `Responsibility for ${member.name} on this board`);
+  const save = button("Save", "button-primary");
+  save.type = "submit";
+  const reset = button("Reset to default", "button-quiet");
+  reset.type = "button";
+  reset.hidden = !member.overridden;
+  const cancel = button("Cancel", "button-quiet");
+  cancel.type = "button";
+  const actions = node("div", "form-actions");
+  actions.append(reset, cancel, save);
+  const message = node("p", "feedback");
+  message.setAttribute("role", "status");
+  form.append(node("span", "field-label", `Custom skills for ${board.name}`), skills, note, actions, message);
+  cancel.addEventListener("click", () => form.remove());
+  reset.addEventListener("click", async () => {
+    reset.disabled = true;
+    try {
+      await api(`/api/v1/team-boards/${board.id}/members/${member.user_id}/skills`, {method: "DELETE"});
+      form.remove();
+      await renderBoardInvite();
+    } catch (error) { message.textContent = error.message; reset.disabled = false; }
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      await api(`/api/v1/team-boards/${board.id}/members/${member.user_id}/skills`,
+        json("PUT", {
+          skills: skills.value.split(",").map(value => value.trim()).filter(Boolean).slice(0, 30),
+          responsibility: note.value.trim(),
+        }));
+      form.remove();
+      await renderBoardInvite();
+    } catch (error) {
+      message.textContent = error.message;
+      save.disabled = false;
+    }
+  });
+  row.after(form);
+  skills.focus();
+}
+
+// --- Notification bell ------------------------------------------------------
+function openNotifications() {
+  notify("#notify-message");
+  showDialog($("#notify-dialog"), null);
+  renderNotifications().catch(error => notify("#notify-message", error.message, true));
+}
+
+async function renderNotifications() {
+  const list = $("#notify-list");
+  list.replaceChildren(node("p", "muted small", "Loading notifications…"));
+  await loadNotifications();
+  list.replaceChildren();
+  const items = state.notifications.items || [];
+  if (!items.length) {
+    list.append(node("p", "state-empty", "You are all caught up."));
+    return;
+  }
+  for (const item of items) list.append(notificationRow(item));
+}
+
+function notificationRow(item) {
+  const row = node("div", "notify-item notify-" + item.kind);
+  const copy = node("div", "notify-copy");
+  if (item.kind === "board_invite") {
+    copy.append(node("strong", "", `${item.inviter_name} invited you to ${item.board_name}`));
+    copy.append(node("p", "muted small", item.team_name
+      ? `Sent with the ${item.team_name} team. Accept to join the board and directory.`
+      : "Accept to join the board and appear in the workplace directory."));
+    row.append(copy);
+    const actions = node("div", "notify-actions");
+    const accept = button("Accept", "mini-action primary-action");
+    const decline = button("Decline", "mini-action");
+    const decide = async (control, verb) => {
+      control.disabled = true;
+      try {
+        const result = await api(`/api/v1/invites/${item.invite_id}/${verb}`, json("POST", {}));
+        toastSuccess(result.status === "accepted"
+          ? `You joined ${item.board_name}.`
+          : `Invitation to ${item.board_name} declined.`);
+        await Promise.all([loadTeams(), loadWorkplaceDirectory(), loadSavedTeams(), loadNotifications()]);
+        renderNotifications();
+        if (!$("#view-team").hidden) renderTeam();
+      } catch (error) {
+        control.disabled = false;
+        notify("#notify-message", error.message, true);
+      }
+    };
+    accept.addEventListener("click", () => decide(accept, "accept"));
+    decline.addEventListener("click", () => decide(decline, "decline"));
+    actions.append(accept, decline);
+    row.append(actions);
+    return row;
+  }
+  if (item.kind === "join_requests") {
+    copy.append(node("strong", "", `${plural(item.count, "join request")} on ${item.board_name}`));
+    copy.append(node("p", "muted small", "Open the board roster to approve or reject."));
+    const review = button("Review", "mini-action");
+    review.addEventListener("click", () => {
+      $("#notify-dialog").close();
+      const board = boardById(item.board_id);
+      if (board) showMembers(board);
+    });
+    row.append(copy, review);
+    return row;
+  }
+  if (item.kind === "card_comments") {
+    copy.append(node("strong", "", `${plural(item.count, "new comment")} on ${item.card_title}`));
+    const open = button("Open card", "mini-action");
+    open.addEventListener("click", () => {
+      $("#notify-dialog").close();
+      openCard(item.card_id, $("#notify-open")).catch(error => toastError(error.message));
+    });
+    row.append(copy, open);
+    return row;
+  }
+  if (item.kind === "previews") {
+    copy.append(node("strong", "", `${plural(item.count, "AI preview")} waiting for review`));
+    copy.append(node("p", "muted small", "Open Plan with AI to approve or discard them."));
+    const open = button("Open Plan with AI", "mini-action");
+    open.addEventListener("click", () => { $("#notify-dialog").close(); $("#assistant-open").click(); });
+    row.append(copy, open);
+    return row;
+  }
+  copy.append(node("strong", "", item.text || item.kind.replaceAll("_", " ")));
+  row.append(copy);
+  return row;
+}
+
+$("#notify-open").addEventListener("click", openNotifications);
+
 // --- Team board dialogs: create, join, members, join code ------------------
 function teamDialogMode(mode) {
   $("#team-choose").hidden = mode !== "choose";
@@ -3736,7 +4915,7 @@ function openTeamChoose() {
 }
 function openTeamForm(board) {
   state.teamEdit = board ? board.id : null;
-  $("#team-form-heading").textContent = board ? "Edit team board" : "Create a team board";
+  $("#team-form-heading").textContent = board ? "Edit board" : "Create a board";
   $("#team-form-submit").textContent = board ? "Save board" : "Create board";
   $("#cancel-team-edit").hidden = false;
   $("#cancel-team-edit").textContent = board ? "Cancel edit" : "Back";
@@ -3815,7 +4994,7 @@ $("#team-join-form").addEventListener("submit", async event => {
   try {
     const result = await api("/api/v1/team-boards/join", json("POST", {code}));
     $("#teams-dialog").close();
-    await loadTeams();
+    await Promise.all([loadTeams(), loadSavedTeams(), loadWorkplaceDirectory(), loadNotifications()]);
     renderTeam();
     notify("#message", result.message);
   } catch (error) { notify("#teams-message", error.message, true); }
@@ -3832,7 +5011,7 @@ $("#team-form").addEventListener("submit", async event => {
     if (state.teamEdit === null) {
       const created = await api("/api/v1/team-boards", json("POST", {name, description}));
       state.teamEdit = null; $("#team-form").reset(); $("#cancel-team-edit").hidden = true;
-      $("#team-form-heading").textContent = "Create a team board";
+      $("#team-form-heading").textContent = "Create a board";
       await loadTeams();
       $("#teams-dialog").close();
       renderTeam();
@@ -3840,7 +5019,7 @@ $("#team-form").addEventListener("submit", async event => {
     } else {
       await api(`/api/v1/team-boards/${state.teamEdit}`, json("PATCH", {name, description}));
       state.teamEdit = null; $("#team-form").reset(); $("#cancel-team-edit").hidden = true;
-      $("#team-form-heading").textContent = "Create a team board";
+      $("#team-form-heading").textContent = "Create a board";
       await loadTeams();
       $("#teams-dialog").close();
       renderTeam();

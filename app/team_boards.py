@@ -61,6 +61,14 @@ class MemberRole(BaseModel):
     role: str = Field(pattern="^(member|leader)$")
 
 
+class InviteInput(BaseModel):
+    """Invite one or more saved Teams plus extra individuals. Teams expand to
+    the people checked at invite time; the rows never re-sync afterwards."""
+    model_config = ConfigDict(extra="forbid")
+    team_ids: list[int] = Field(default_factory=list, max_length=30)
+    user_ids: list[int] = Field(default_factory=list, max_length=200)
+
+
 def is_overdue(due_date):
     """A deadline is overdue only while the card is still open; callers pass
     open cards. Date-only values expire at the end of their day."""
@@ -191,7 +199,7 @@ def board_view(row, user):
             "role": data["role"], "status": data["status"],
             "is_owner": data["owner_user_id"] == user["id"]}
     # The list query adds these columns; create/edit responses omit them.
-    for count_field in ("member_count", "pending_count", "card_count"):
+    for count_field in ("member_count", "pending_count", "card_count", "pending_invite_count"):
         if count_field in data:
             view[count_field] = data[count_field]
     return view
@@ -207,6 +215,7 @@ def list_boards(user=Depends(require_user)):
             "SELECT b.id, b.name, b.description, b.owner_user_id, m.role, m.status, "
             "(SELECT count(*) FROM board_members a WHERE a.board_id=b.id AND a.status='active') AS member_count, "
             "(SELECT count(*) FROM board_members a WHERE a.board_id=b.id AND a.status='pending') AS pending_count, "
+            "(SELECT count(*) FROM board_invites i WHERE i.board_id=b.id AND i.status='pending') AS pending_invite_count, "
             "(SELECT count(*) FROM cards c WHERE json_extract(c.data,'$.board_id')=b.id) AS card_count "
             "FROM team_boards b JOIN board_members m ON m.board_id=b.id WHERE m.user_id=? "
             "ORDER BY b.created_at, b.id",
@@ -261,8 +270,9 @@ def edit_board(board_id: int, payload: BoardEdit, user=Depends(require_user)):
 
 @router.post("/join")
 def join_board(payload: JoinInput, user=Depends(require_user)):
-    # Attempts commit on their own connection so a rejected code still counts;
-    # inside the main transaction a 404 would roll the attempt back.
+    """Join-code shortcut: a valid code adds the signed-in account to the board
+    immediately. The code is the invitation; there is no second approval step.
+    Attempts commit on their own connection so a rejected code still counts."""
     scope = f"join:{user['id']}"
     with storage.lock, storage.connection() as db:
         db.execute("DELETE FROM login_attempts WHERE scope=? AND attempted_at<?",
@@ -278,14 +288,19 @@ def join_board(payload: JoinInput, user=Depends(require_user)):
             raise HTTPException(404, "That code does not match a team board.")
         existing = db.execute("SELECT status, role FROM board_members WHERE board_id=? AND user_id=?",
                               (row["id"], user["id"])).fetchone()
-        if existing is not None:
-            return {"board": board_view({**dict(row), "role": existing["role"], "status": existing["status"]}, user),
-                    "message": "Already joined." if existing["status"] == "active" else "Your request is already waiting."}
+        if existing is not None and existing["status"] == "active":
+            return {"board": board_view({**dict(row), "role": existing["role"], "status": "active"}, user),
+                    "message": "Already joined."}
         now = time.time()
-        db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)", (row["id"], user["id"], "member", "pending", now, None))
-        audit(db, user["id"], "board.join_request", row["id"], user["id"])
-        return {"board": board_view({**dict(row), "role": "member", "status": "pending"}, user),
-                "message": "Request sent. The board owner will approve or reject it."}
+        if existing is not None:
+            db.execute("UPDATE board_members SET status='active', decided_at=? "
+                       "WHERE board_id=? AND user_id=?", (now, row["id"], user["id"]))
+        else:
+            db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)",
+                       (row["id"], user["id"], "member", "active", now, now))
+        audit(db, user["id"], "board.join", row["id"], user["id"])
+        return {"board": board_view({**dict(row), "role": "member", "status": "active"}, user),
+                "message": "Joined the board."}
 
 
 @router.get("/{board_id}/members")
@@ -358,6 +373,54 @@ def add_member(board_id: int, payload: MemberAdd, user=Depends(require_user)):
         audit(db, user["id"], "board.add_member" if direct else "board.add_request", board_id, payload.user_id)
         return {"user_id": payload.user_id, "role": role, "status": member_status,
                 "message": "Added to the board." if direct else "Request sent. The board owner will approve it."}
+
+
+@router.post("/{board_id}/invites", status_code=status.HTTP_201_CREATED)
+def invite_to_board(board_id: int, payload: InviteInput, user=Depends(require_user)):
+    """Invite saved Teams (expanded to their current members) plus extra people.
+    Invitations wait for the invited account to accept in their notification
+    bell. Existing members and already-pending invitations are skipped."""
+    with storage.transaction() as db:
+        board = membership(db, board_id, user)
+        is_owner = board["owner_user_id"] == user["id"]
+        if not (is_owner or user["is_admin"] or board["role"] == "leader"):
+            raise HTTPException(403, "Only the board owner, a leader, or the workspace owner can invite.")
+        targets = {}
+        for team_id in payload.team_ids:
+            team = db.execute("SELECT id FROM teams WHERE id=?", (team_id,)).fetchone()
+            if team is None:
+                raise HTTPException(404, "One of the selected teams no longer exists.")
+            for row in db.execute("SELECT user_id FROM team_members WHERE team_id=?", (team_id,)):
+                targets.setdefault(row["user_id"], team_id)
+        for user_id in payload.user_ids:
+            targets.setdefault(user_id, None)
+        invited, skipped, now = [], [], time.time()
+        for target_user_id, team_id in targets.items():
+            target = db.execute("SELECT id, username FROM users WHERE id=?", (target_user_id,)).fetchone()
+            if target is None:
+                raise HTTPException(404, "No account with that id.")
+            existing = db.execute("SELECT status FROM board_members WHERE board_id=? AND user_id=?",
+                                  (board_id, target_user_id)).fetchone()
+            if existing is not None and existing["status"] == "active":
+                skipped.append({"user_id": target_user_id, "username": target["username"],
+                                "reason": "already_member"})
+                continue
+            pending = db.execute(
+                "SELECT 1 FROM board_invites WHERE board_id=? AND invited_user_id=? AND status='pending'",
+                (board_id, target_user_id)).fetchone()
+            if pending is not None:
+                skipped.append({"user_id": target_user_id, "username": target["username"],
+                                "reason": "already_invited"})
+                continue
+            db.execute(
+                "INSERT INTO board_invites(board_id, invited_user_id, invited_by, team_id, status, created_at) "
+                "VALUES (?,?,?,?,'pending',?)",
+                (board_id, target_user_id, user["id"], team_id, now))
+            invited.append({"user_id": target_user_id, "username": target["username"],
+                            "team_id": team_id})
+        audit(db, user["id"], "board.invite", board_id, len(invited))
+        return {"board_id": board_id, "invited": invited, "skipped": skipped,
+                "count": len(invited)}
 
 
 @router.patch("/{board_id}/members/{target_user_id}")

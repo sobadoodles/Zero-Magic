@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from app import storage
 from app.auth import require_user
 from app.model_limit import reserve_model_call
@@ -15,11 +15,46 @@ from app.schemas import NonBlankText
 
 router=APIRouter(prefix='/api/v1/projects', tags=['Projects'], dependencies=[Depends(require_user)])
 COLORS={'indigo','blue','teal','green','amber','orange','pink','purple'}
+PRIORITIES={'low','medium','high'}
+
+
+def project_date(value):
+    """Start/deadline accept an ISO date (or datetime); blank clears them.
+    A malformed value is a 422 rather than a silently dropped field."""
+    if value is None:
+        return None
+    value = str(value).strip()
+    if not value:
+        return None
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError('Dates must use ISO format, such as 2026-12-12.')
+    return value
+
 
 class ProjectInput(BaseModel):
     model_config=ConfigDict(extra='forbid')
     name: NonBlankText=Field(max_length=80)
     color: str='indigo'
+    # Project overview metadata (Week 7): the bento cards show progress, a
+    # deadline pill and a priority. All optional so existing projects keep
+    # working; reads fill defaults for records saved before these fields.
+    description: str=Field(default='', max_length=400)
+    start_date: str|None=None
+    due_date: str|None=None
+    priority: str=Field(default='medium', pattern='^(low|medium|high)$')
+
+    @field_validator('start_date','due_date', mode='before')
+    @classmethod
+    def _dates(cls, value):
+        return project_date(value)
+
+    @model_validator(mode='after')
+    def _ordered_dates(self):
+        if self.start_date and self.due_date and self.start_date > self.due_date:
+            raise ValueError('The start date must be on or before the project deadline.')
+        return self
 
 class DeleteApproval(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -48,9 +83,32 @@ def check_input(payload,exclude=None):
         raise HTTPException(409,'A project with that name already exists. Choose a distinct name.')
 
 
+def person_id(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def summary(project):
-    return {**project,'card_count':sum(c.get('project_id')==project['id'] for c in storage.cards.values()),
-            'brief_count':sum(d.get('project_id')==project['id'] for d in storage.prds.values())}
+    """Project plus the derived facts the overview bento cards need: card
+    progress, brief count and the distinct assignees (so the UI can stack
+    avatars without a second request). Records saved before Week 7 carry no
+    overview metadata; defaults are filled on read, never migrated in place."""
+    cards=[c for c in storage.cards.values() if c.get('project_id')==project['id']]
+    members={}
+    for card in cards:
+        ident=person_id((card.get('assignee') or {}).get('identifier'))
+        person=storage.people.get(ident) if ident is not None else None
+        if person and person['id'] not in members:
+            members[person['id']]={'id':person['id'],'name':person['name'],
+                                   'avatar_color':person.get('avatar_color','')}
+    return {'description':'','start_date':None,'due_date':None,'priority':'medium',
+            **project,
+            'card_count':len(cards),
+            'done_count':sum(c.get('stage')=='Done' for c in cards),
+            'brief_count':sum(d.get('project_id')==project['id'] for d in storage.prds.values()),
+            'member_preview':sorted(members.values(),key=lambda p:p['name'].casefold())[:5]}
 
 @router.get('')
 @storage.synchronized

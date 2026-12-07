@@ -1,4 +1,5 @@
 import json
+import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -48,6 +49,46 @@ class PersonRead(PersonInput):
     # stays on this record; these maps let the UI show which scope carries a
     # custom skill list without a second request per person.
     scoped_skills: dict[str, ScopedSkills] = Field(default_factory=dict)
+    # Top completed work types/projects (labels + counts only). No timestamps,
+    # cycle times or late rates ever leave the server in this payload.
+    most_handled: list[dict] = Field(default_factory=list)
+
+
+STOPWORDS = {
+    "the", "and", "for", "with", "from", "this", "that", "into", "onto", "over",
+    "add", "fix", "make", "build", "update", "create", "remove", "card", "cards",
+    "page", "view", "flow", "work", "task", "feature", "support",
+}
+
+
+def most_handled(person_id, cards=None, limit=3):
+    """Completed-work track record. Explicit work_type tags win; untagged Done
+    cards fall back to the project name, then to the longest meaningful title
+    word. Returns labels + counts only, never dates or duration."""
+    source = list(storage.cards.values()) if cards is None else cards
+    counts = {}
+    for card in source:
+        if card.get("stage") != "Done":
+            continue
+        assignee = card.get("assignee") or {}
+        if str(assignee.get("identifier")) != str(person_id):
+            continue
+        label = (card.get("work_type") or "").strip()
+        if not label:
+            project = storage.projects.get(card.get("project_id"))
+            label = (project or {}).get("name", "")
+        if not label:
+            words = [w for w in re.findall(r"[A-Za-z\u0600-\u06FF][\w\u0600-\u06FF-]{2,}",
+                                           card.get("title", ""))
+                     if w.casefold() not in STOPWORDS]
+            label = max(words, key=len) if words else ""
+        if not label:
+            continue
+        key = label.casefold()
+        entry = counts.setdefault(key, {"label": label, "count": 0})
+        entry["count"] += 1
+    ordered = sorted(counts.values(), key=lambda item: (-item["count"], item["label"].casefold()))
+    return ordered[:limit]
 
 
 def person_view(db, person, scoped=None):
@@ -65,7 +106,8 @@ def person_view(db, person, scoped=None):
             "username": row["username"] if row else "",
             "workspace_role": "owner" if row and row["is_admin"] else "member",
             "account_status": "active" if row else ("invited" if invited else "profile"),
-            "scoped_skills": scoped or {}}
+            "scoped_skills": scoped or {},
+            "most_handled": most_handled(person["id"])}
 
 
 class AssignmentInput(BaseModel):
@@ -115,6 +157,27 @@ def update_person(person_id: int, payload: PersonInput, user=Depends(require_use
     people[person_id] = person
     with storage.connection() as db:
         return person_view(db, person)
+
+
+@router.get("/people/{person_id}/summary")
+@storage.synchronized
+def person_summary(person_id: int):
+    """Privacy-safe work summary for one person: completed work labels plus
+    open/done card counts. Deliberately excludes completion timestamps, cycle
+    times and late rates so member accounts never see performance telemetry."""
+    if person_id not in people:
+        raise HTTPException(404, "Person not found")
+    open_cards = done_cards = 0
+    for card in storage.cards.values():
+        assignee = card.get("assignee") or {}
+        if str(assignee.get("identifier")) != str(person_id):
+            continue
+        if card.get("stage") == "Done":
+            done_cards += 1
+        else:
+            open_cards += 1
+    return {"person_id": person_id, "most_handled": most_handled(person_id),
+            "open_cards": open_cards, "done_cards": done_cards}
 
 
 @router.get("/people/{person_id}/comments")

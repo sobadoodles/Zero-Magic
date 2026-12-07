@@ -376,3 +376,14 @@ blocks in `styles.css` + this file + a line in `PROJECT-KNOWLEDGE.md §9` if the
 is a numeric limit involved, and bumps the `?v=` cache-buster in `index.html`.
 The reviewer agent (and the OWASP checklist's design rows) treat an undocumented
 value as a review finding.
+
+### Teams & Boards, invites, bell (Week 7)
+No new token values; every rule below composes the tokens above.
+- **Teams tab** — `segmented.team-tabs` (Teams & People | Boards) above a `team-panel`.
+- **Saved Teams strip** — `.saved-team-pill` (surface, `--radius-lg`, `--shadow-sm`, 4px inner padding so inner controls keep a 44px target); active = `--brand-soft` + `--brand-primary` border.
+- **Member card** — `.people-talent-card`: surface, `--radius-lg`, `--shadow-card`, 18px padding; 4/3/2/1 columns at 1200/960/620px. Avatar, name, `@username` and role pill sit on their own row; Talents chips (max 4); Most handled pills use the mint pair; footer is `Ready | Building | Done` for the workspace owner and `Open | Done` for members.
+- **Board card** — `.board-bento-card`, 3/2/1 columns. The role badge sits in `.board-role-row`, counts in a 3-cell stat strip, actions in their own row.
+- **Work type** — `.work-type-pill` quick picks plus one custom input in the Card Detail meta panel. Optional; empty means the track record infers a label.
+- **Invite drawer** — `dialog.tool-drawer`; saved Teams expand into `.invite-team-group` checklists, extra people come from the search field, and current members are `.roster-row` rows with an inline `.inline-skills` form (Save / Reset to default).
+- **Notification bell** — `#notify-open` nav item with `.nav-count`; `dialog.notify-dialog` lists `.notify-item` rows. Board invites carry inline Accept / Decline.
+- Most handled shows labels and counts only: no dates, cycle times or late rates.

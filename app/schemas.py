@@ -47,6 +47,9 @@ class CardCreate(BaseModel):
     acceptance_criteria: list[NonBlankText] = Field(default_factory=list)
     out_of_scope: str = ""
     due_date: str | None = None
+    # Optional lightweight work type (UI, Backend, Testing, Docs, Research, Ops
+    # or a short custom label). Empty means "let the track record infer it".
+    work_type: str = Field(default="", max_length=40)
 
     @field_validator("due_date", mode="before")
     @classmethod
@@ -63,6 +66,7 @@ class CardUpdate(BaseModel):
     acceptance_criteria: list[NonBlankText] | None = None
     out_of_scope: str | None = None
     due_date: str | None = None
+    work_type: str | None = Field(default=None, max_length=40)
 
     @field_validator("due_date", mode="before")
     @classmethod
@@ -74,9 +78,9 @@ class CardUpdate(BaseModel):
     def reject_null_values(cls, data):
         if isinstance(data, dict):
             for field, value in data.items():
-                # project_id and due_date are explicitly clearable to null;
-                # every other field must send a real value.
-                if value is None and field not in ("project_id", "due_date"):
+                # project_id, due_date and work_type are explicitly clearable
+                # to null; every other field must send a real value.
+                if value is None and field not in ("project_id", "due_date", "work_type"):
                     raise ValueError(f"{field} cannot be null")
 
         return data

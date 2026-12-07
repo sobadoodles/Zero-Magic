@@ -438,13 +438,15 @@ def register(payload: Register, request: Request, response: Response):
             "INSERT INTO users(username,password_hash,person_id,is_admin,created_at) VALUES (?,?,?,?,?)",
             (username, hash_password(payload.password), person_id, 0, now)).lastrowid
         if board:
+            # Join-code shortcut: registering with a valid code lands the new
+            # account on the board immediately (and therefore in the directory).
             db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)",
-                       (board["id"], user_id, "member", "pending", now, None))
+                       (board["id"], user_id, "member", "active", now, now))
         db.execute("INSERT INTO login_attempts VALUES (?,?)", ("reg-ip:" + ip, now))
         issue_session(db, response, user_id)
         user = user_read(db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone())
         if board:
-            user["joined_board"] = {"name": board["name"], "status": "pending"}
+            user["joined_board"] = {"name": board["name"], "status": "active"}
         return user
 
 

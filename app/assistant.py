@@ -18,12 +18,12 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from app.auth import require_user
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from app import cards, member_profiles, storage, team
 from app.llm import ModelUnavailableError, ask_model, ask_model_tools
 from app.model_limit import reserve_model_call
-from app.schemas import CardCreate, CardStageUpdate, CommentCreate, NonBlankText
+from app.schemas import CardCreate, CardStageUpdate, CommentCreate, NonBlankText, normalize_due_date
 from app.domain.card_state import blocked_prerequisites, legal_next
 
 router = APIRouter(prefix="/api/v1/assistant", tags=["Assistant"], dependencies=[Depends(require_user)])
@@ -83,10 +83,31 @@ class AssignmentPlan(BaseModel):
     assignments: list[AssignmentDraft] = Field(min_length=1, max_length=12)
 
 
+class CardEdit(BaseModel):
+    """An inline correction made in the approval queue before anything is
+    written. Omitted fields stay as drafted; an explicit null due_date clears
+    the deadline. The merged draft is re-validated exactly like a fresh plan."""
+    model_config = ConfigDict(extra="forbid")
+    index: int = Field(ge=0, le=11, strict=True)
+    title: str | None = Field(default=None, max_length=200)
+    goal: str | None = Field(default=None, max_length=4000)
+    due_date: str | None = None
+
+    @field_validator("due_date", mode="before")
+    @classmethod
+    def _due(cls, value):
+        return normalize_due_date(value)
+
+
 class Confirmation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     conversation_id: UUID
     approve: Literal[True]
+    # The approval queue can create a subset and correct titles/goals/dates
+    # inline. Omitting selected_indexes means "every draft" (the original
+    # all-or-nothing contract), so older clients keep working unchanged.
+    selected_indexes: list[int] | None = Field(default=None, max_length=12)
+    edits: list[CardEdit] = Field(default_factory=list, max_length=12)
 
 
 class Cancellation(BaseModel):
@@ -328,6 +349,53 @@ def find_owned(proposal_id, conversation_id, user_id):
     return record
 
 
+def approval_indexes(payload, total):
+    """Zero-based draft indexes to apply. Omitted selection means all drafts;
+    an explicit empty selection is refused rather than silently approving
+    nothing (cancel is the way to dismiss a whole preview)."""
+    indexes = payload.selected_indexes
+    if indexes is None:
+        return list(range(total))
+    if not indexes:
+        raise HTTPException(422, "Select at least one draft to approve.")
+    if len(indexes) != len(set(indexes)) or any(i < 0 or i >= total for i in indexes):
+        raise HTTPException(422, "Approval indexes must point at the drafts in this preview.")
+    return indexes
+
+
+def edited_drafts(drafts, edits):
+    """Apply queue edits to a copy of the drafts. Each draft may be edited once;
+    an index outside the preview is a 422, never a silent skip."""
+    by_index = {}
+    for edit in edits:
+        if edit.index in by_index:
+            raise HTTPException(422, "Edit each draft at most once.")
+        if edit.index >= len(drafts):
+            raise HTTPException(422, "An edit points at a draft that is not in this preview.")
+        by_index[edit.index] = edit
+    updated = []
+    for index, draft in enumerate(drafts):
+        edit = by_index.get(index)
+        if edit is None:
+            updated.append(deepcopy(draft))
+            continue
+        draft = deepcopy(draft)
+        if edit.title is not None:
+            draft["title"] = edit.title
+        if edit.goal is not None:
+            draft["goal"] = edit.goal
+        if "due_date" in edit.model_fields_set:
+            draft["due_date"] = edit.due_date
+        updated.append(draft)
+    return updated
+
+
+def duplicate_titles(drafts, project_id):
+    existing = {c["title"].strip().casefold() for c in storage.cards.values()
+                if c.get("project_id") == project_id}
+    return [draft.title for draft in drafts if draft.title.strip().casefold() in existing]
+
+
 @router.post("/proposals/{proposal_id}/confirm")
 @storage.synchronized
 def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)):
@@ -346,6 +414,10 @@ def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)
 
         if record["kind"] not in {"cards", "assignments", "actions"}:
             raise HTTPException(422, "Use the project deletion confirmation screen for this operation.")
+        if record["kind"] == "actions" and (payload.selected_indexes is not None or payload.edits):
+            raise HTTPException(422, "Action previews are applied as a whole; they do not support queue edits.")
+        if record["kind"] == "assignments" and payload.edits:
+            raise HTTPException(422, "Assignment previews do not support card edits.")
         if record["kind"] == "actions":
             ops = record["data"]["operations"]
             # Re-check every reference before the first write; a stale/edited preview
@@ -376,20 +448,41 @@ def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)
                 "cards": affected,
             }
         elif record["kind"] == "cards":
-            # Validate the whole batch before allocating IDs or writing anything.
+            # Validate the whole selected batch before allocating IDs or writing anything.
             from app.projects import validate_project
-            project_id = record["data"].get("project_id")
+            data = record["data"]
+            project_id = data.get("project_id")
             validate_project(project_id)
-            prd_source = record["data"].get("prd")
+            indexes = approval_indexes(payload, len(data["cards"]))
+            drafts = edited_drafts(data["cards"], payload.edits)
+            chosen = [drafts[index] for index in indexes]
+            prd_source = data.get("prd")
+            try:
+                if prd_source:
+                    from app.prd_schemas import Breakdown
+                    # A subset cannot keep dependency links to drafts that were
+                    # left unapproved; drop those links before validation.
+                    keys = {draft["key"] for draft in chosen}
+                    subset = [{**draft, "depends_on": [key for key in draft.get("depends_on", [])
+                                                       if key in keys]} for draft in chosen]
+                    plan = Breakdown.model_validate({"cards": subset})
+                else:
+                    plan = PlanDraft.model_validate({"cards": chosen})
+            except (ValidationError, ValueError, TypeError) as error:
+                raise HTTPException(422, "The edited drafts are not valid: "
+                                    + describe_validation(error)) from None
+            # Editing a title inline can collide with work already on the board;
+            # re-check after the edit, before the first write.
+            repeated = duplicate_titles(plan.cards, project_id)
+            if repeated:
+                raise HTTPException(409, "These edited titles already exist on the board: "
+                                    + ", ".join(repeated[:3]) + ". Nothing was created.")
             if prd_source:
-                from app.prd_schemas import Breakdown
                 document = storage.prds.get(prd_source["id"])
                 if not document or document["revision"] != prd_source["revision"]:
                     raise HTTPException(409, "The brief changed. Review a fresh preview.")
-                plan = Breakdown.model_validate({"cards":record["data"]["cards"]})
                 inputs = [CardCreate.model_validate({**c.model_dump(exclude={"key","depends_on","project_id","source_passages"}),"project_id":project_id}) for c in plan.cards]
             else:
-                plan = PlanDraft.model_validate({"cards":record["data"]["cards"]})
                 inputs = [CardCreate.model_validate({**c.model_dump(exclude={"project_id"}),"project_id":project_id}) for c in plan.cards]
             created = []
             before = deepcopy(storage.cards)
@@ -398,7 +491,7 @@ def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)
                     created.append(cards.create_card(item, user=user))
                 if prd_source:
                     resolved = {draft.key:card["id"] for draft,card in zip(plan.cards,created)}
-                    passages_by_id = {p["id"]:p for p in record["data"].get("passages",[])}
+                    passages_by_id = {p["id"]:p for p in data.get("passages",[])}
                     for draft,card in zip(plan.cards,created):
                         persisted = storage.cards[card["id"]]
                         persisted["depends_on"] = [resolved[key] for key in draft.depends_on]
@@ -415,19 +508,23 @@ def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)
                 raise
             result = {
                 "proposal_id": record["id"], "kind": "cards", "status": "confirmed",
-                "message": f"Created {len(created)} {'card' if len(created)==1 else 'cards'} in Spec. No assignments were applied.",
-                "cards": created,
+                "message": (f"Created {len(created)} {'card' if len(created)==1 else 'cards'} in Spec. No assignments were applied."
+                            if len(indexes) == len(drafts) else
+                            f"Created {len(created)} of {len(drafts)} drafts in Spec. The unselected drafts were left uncreated."),
+                "cards": created, "selected_indexes": indexes,
             }
         else:
             plan = AssignmentPlan.model_validate(record["data"])
+            indexes = approval_indexes(payload, len(plan.assignments))
+            chosen = [plan.assignments[index] for index in indexes]
             # Validate all references before the first write.
-            for item in plan.assignments:
+            for item in chosen:
                 if item.card_id not in storage.cards or (item.person_id is not None and item.person_id not in team.people):
                     raise HTTPException(409, "A card or person changed. Request a fresh preview.")
-            previous = {item.card_id: deepcopy(storage.cards[item.card_id]["assignee"]) for item in plan.assignments}
+            previous = {item.card_id: deepcopy(storage.cards[item.card_id]["assignee"]) for item in chosen}
             updated = []
             try:
-                for item in plan.assignments:
+                for item in chosen:
                     updated.append(team.assign_person(item.card_id, team.AssignmentInput(person_id=item.person_id), user=user))
             except Exception:
                 for card_id, assignee in previous.items():
@@ -435,7 +532,9 @@ def confirm(proposal_id: UUID, payload: Confirmation, user=Depends(require_user)
                 raise
             result = {
                 "proposal_id": record["id"], "kind": "assignments", "status": "confirmed",
-                "message": "Approved assignments saved.", "cards": updated,
+                "message": ("Approved assignments saved." if len(indexes) == len(plan.assignments) else
+                            f"Approved {len(updated)} of {len(plan.assignments)} suggested assignments."),
+                "cards": updated, "selected_indexes": indexes,
             }
         record["status"] = "confirmed"
         record["result"] = deepcopy(result)

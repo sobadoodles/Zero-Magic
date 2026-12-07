@@ -49,6 +49,23 @@ def notifications(user=Depends(require_user)):
                 "WHERE b.owner_user_id=? AND m.status='pending' GROUP BY b.id", (user["id"],)).fetchall():
             items.append({"kind": "join_requests", "board_id": row["id"],
                           "board_name": row["name"], "count": row["n"]})
+        # Personal board invitations wait here until the invited account accepts
+        # or declines; accepting adds an active membership immediately.
+        for row in db.execute(
+                "SELECT i.id, i.board_id, i.created_at, b.name AS board_name, "
+                "u.username AS inviter_username, u.person_id AS inviter_person_id, "
+                "t.name AS team_name FROM board_invites i "
+                "JOIN team_boards b ON b.id=i.board_id JOIN users u ON u.id=i.invited_by "
+                "LEFT JOIN teams t ON t.id=i.team_id "
+                "WHERE i.invited_user_id=? AND i.status='pending' ORDER BY i.created_at DESC",
+                (user["id"],)).fetchall():
+            inviter = storage.people.get(row["inviter_person_id"], {})
+            items.append({
+                "kind": "board_invite", "invite_id": row["id"], "board_id": row["board_id"],
+                "board_name": row["board_name"],
+                "inviter_name": inviter.get("name", row["inviter_username"]),
+                "team_name": row["team_name"] or "", "created_at": row["created_at"],
+            })
         reads = {r["card_id"]: r["read_at"] for r in db.execute(
             "SELECT card_id, read_at FROM comment_reads WHERE user_id=?", (user["id"],))}
         mine = [card for card in storage.cards.values() if card.get("assignee")

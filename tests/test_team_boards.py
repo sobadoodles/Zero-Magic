@@ -15,7 +15,8 @@ PASS = "test-passphrase-12345"
 
 def clear_tables():
     with storage.lock, storage.connection() as db:
-        for table in ("board_members", "team_boards", "audit_log", "login_attempts",
+        for table in ("board_invites", "team_members", "teams", "board_members",
+                      "team_boards", "audit_log", "login_attempts",
                       "api_tokens", "sessions", "invitations", "card_events", "alerts", "comment_reads",
                       "users", "people", "counters"):
             db.execute(f"DELETE FROM {table}")
@@ -68,39 +69,36 @@ def test_creating_a_board_returns_the_code_once_and_stores_only_a_digest():
     assert len(team_boards.normalize_code(code)) == 26  # 128 bits in base32
 
 
-def test_join_creates_a_pending_request_until_the_owner_approves():
+def test_join_code_adds_the_account_immediately():
     owner = owner_client()
     board = create_board(owner)
     mina = teammate(owner, "Mina Kargar", "mina")
 
     joined = mina.post("/api/v1/team-boards/join", json={"code": board["join_code"]})
-    assert joined.status_code == 200 and joined.json()["board"]["status"] == "pending", joined.text
-    # Pending means no access yet, not even to the roster.
-    assert mina.get(f"/api/v1/team-boards/{board['board']['id']}/members").status_code == 403
-
-    pending = owner.get(f"/api/v1/team-boards/{board['board']['id']}/members").json()["members"]
-    mina_row = [m for m in pending if m["username"] == "mina"][0]
-    assert mina_row["status"] == "pending"
-
-    approved = owner.post(f"/api/v1/team-boards/{board['board']['id']}/requests/{mina_row['user_id']}/approve", json={})
-    assert approved.status_code == 200 and approved.json() == {"status": "active"}
+    assert joined.status_code == 200 and joined.json()["board"]["status"] == "active", joined.text
+    # Immediate membership means the roster is readable straight away.
     roster = mina.get(f"/api/v1/team-boards/{board['board']['id']}/members")
     assert roster.status_code == 200 and roster.json()["is_owner"] is False
-    assert all(m["status"] == "active" for m in roster.json()["members"])
+    assert any(m["username"] == "mina" for m in roster.json()["members"])
+    # Joining again is idempotent, not a duplicate membership.
+    again = mina.post("/api/v1/team-boards/join", json={"code": board["join_code"]})
+    assert again.status_code == 200 and again.json()["message"] == "Already joined."
 
 
-def test_rejected_request_leaves_no_access_and_can_be_retried():
+def test_legacy_pending_request_is_activated_by_joining_again():
     owner = owner_client()
     board = create_board(owner)
     board_id = board["board"]["id"]
     mina = teammate(owner, "Mina Kargar", "mina")
-    mina.post("/api/v1/team-boards/join", json={"code": board["join_code"]})
-    user_id = [m for m in owner.get(f"/api/v1/team-boards/{board_id}/members").json()["members"]
-               if m["username"] == "mina"][0]["user_id"]
-    assert owner.post(f"/api/v1/team-boards/{board_id}/requests/{user_id}/reject", json={}).json() == {"status": "rejected"}
-    assert all(b["id"] != board_id for b in mina.get("/api/v1/team-boards").json()["boards"])
-    again = mina.post("/api/v1/team-boards/join", json={"code": board["join_code"]})
-    assert again.status_code == 200 and again.json()["board"]["status"] == "pending"
+    # Simulate a row left by the pre-shortcut approval flow.
+    with storage.lock, storage.transaction() as db:
+        user_id = db.execute("SELECT id FROM users WHERE username='mina'").fetchone()["id"]
+        db.execute("INSERT INTO board_members VALUES (?,?,?,?,?,?)",
+                   (board_id, user_id, "member", "pending", 0, None))
+    assert mina.get(f"/api/v1/team-boards/{board_id}/members").status_code == 403
+    joined = mina.post("/api/v1/team-boards/join", json={"code": board["join_code"]})
+    assert joined.status_code == 200 and joined.json()["board"]["status"] == "active"
+    assert mina.get(f"/api/v1/team-boards/{board_id}/members").status_code == 200
 
 
 def test_wrong_code_is_a_generic_404_and_attempts_are_rate_limited(monkeypatch):
@@ -152,7 +150,6 @@ def test_owner_can_remove_a_member_and_orphans_alert_the_owner():
     mina_id = [m for m in members if m["username"] == "mina"][0]["user_id"]
     owner_id = [m for m in members if m["role"] == "owner"][0]["user_id"]
     assert owner.delete(f"/api/v1/team-boards/{board_id}/members/{owner_id}").status_code == 422
-    owner.post(f"/api/v1/team-boards/{board_id}/requests/{mina_id}/approve", json={})
     assert mina.delete(f"/api/v1/team-boards/{board_id}/members/{owner_id}").status_code == 403
     # Mina holds a card on THIS board.
     mine = mina.post("/api/v1/cards", json={"title": "Mina duty", "goal": "G"}).json()
@@ -179,14 +176,11 @@ def test_audit_log_records_decisions_and_never_the_code():
     board_id = board["board"]["id"]
     mina = teammate(owner, "Mina Kargar", "mina")
     mina.post("/api/v1/team-boards/join", json={"code": board["join_code"]})
-    user_id = [m for m in owner.get(f"/api/v1/team-boards/{board_id}/members").json()["members"]
-               if m["username"] == "mina"][0]["user_id"]
-    owner.post(f"/api/v1/team-boards/{board_id}/requests/{user_id}/approve", json={})
     owner.post(f"/api/v1/team-boards/{board_id}/join-code/rotate", json={})
     with storage.connection() as db:
         actions = [row["action"] for row in db.execute("SELECT action FROM audit_log ORDER BY id")]
         blob = " ".join(str(value) for row in db.execute("SELECT * FROM audit_log") for value in tuple(row))
-    assert actions == ["board.create", "board.join_request", "board.approve", "board.rotate_code"]
+    assert actions == ["board.create", "board.join", "board.rotate_code"]
     assert board["join_code"] not in blob
 
 
@@ -231,7 +225,7 @@ def test_board_list_carries_member_card_and_pending_counts():
     mina.post("/api/v1/team-boards/join", json={"code": atlas["join_code"]})
     listed = {b["id"]: b for b in owner.get("/api/v1/team-boards").json()["boards"]}
     atlas_row = listed[bid]
-    assert atlas_row["member_count"] == 1 and atlas_row["pending_count"] == 1
+    assert atlas_row["member_count"] == 2 and atlas_row["pending_count"] == 0
     assert atlas_row["card_count"] == 1  # only Land
     default_row = listed[default_id]
     assert default_row["card_count"] == 1 and default_row["member_count"] == 1  # only Boost
@@ -264,9 +258,6 @@ def test_edit_board_validation_and_ownership():
     mina = teammate(owner, "Mina Kargar", "mina")
     code = owner.post(f"/api/v1/team-boards/{bid}/join-code/rotate", json={}).json()["join_code"]
     mina.post("/api/v1/team-boards/join", json={"code": code})
-    uid = [m for m in owner.get(f"/api/v1/team-boards/{bid}/members").json()["members"]
-           if m["username"] == "mina"][0]["user_id"]
-    owner.post(f"/api/v1/team-boards/{bid}/requests/{uid}/approve", json={})
     assert mina.patch(f"/api/v1/team-boards/{bid}", json={"name": "Hijack"}).status_code == 403
     ali = teammate(owner, "Ali Rezaei", "ali")
     assert ali.patch(f"/api/v1/team-boards/{bid}", json={"name": "Nope"}).status_code == 404

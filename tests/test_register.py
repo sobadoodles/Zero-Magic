@@ -134,18 +134,18 @@ def test_register_blank_name_422():
 
 # ---------------------------------------------------------------- join code
 
-def test_register_with_valid_join_code_files_pending_membership():
+def test_register_with_valid_join_code_joins_immediately():
     boss = owner()
     board = boss.post("/api/v1/team-boards", json={"name": "Atlas squad"})
     assert board.status_code == 201, board.text
     code = board.json()["join_code"]
     r = register(fresh(), join_code=code)
     assert r.status_code == 201, r.text
-    assert r.json()["joined_board"] == {"name": "Atlas squad", "status": "pending"}
-    # the board owner now sees one pending approval
+    assert r.json()["joined_board"] == {"name": "Atlas squad", "status": "active"}
+    # the new account is an active member, not a pending request
     listed = boss.get("/api/v1/team-boards").json()["boards"]
     target = [b for b in listed if b["name"] == "Atlas squad"][0]
-    assert target["pending_count"] == 1
+    assert target["pending_count"] == 0 and target["member_count"] == 2
 
 
 def test_register_with_spaces_in_code_still_matches():
@@ -153,7 +153,7 @@ def test_register_with_spaces_in_code_still_matches():
     code = boss.post("/api/v1/team-boards", json={"name": "Spaced"}).json()["join_code"]
     r = register(fresh(), username="spacer", join_code=" ".join(list(code)))
     assert r.status_code == 201, r.text
-    assert r.json()["joined_board"]["status"] == "pending"
+    assert r.json()["joined_board"]["status"] == "active"
 
 
 def test_register_invalid_join_code_409_and_creates_no_account():

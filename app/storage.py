@@ -102,6 +102,24 @@ with connection() as db:
       kind TEXT NOT NULL, text TEXT NOT NULL, card_ids TEXT NOT NULL DEFAULT '[]',
       created_at REAL NOT NULL, read_at REAL);
     CREATE INDEX IF NOT EXISTS alerts_user_unread ON alerts(user_id, read_at);
+    -- Reusable squads (Week 7): a named group of directory accounts that can be
+    -- invited to any board as a checked snapshot. Membership is a plain list;
+    -- inviting a team copies the checked people, never a live sync.
+    CREATE TABLE IF NOT EXISTS teams (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      owner_user_id INTEGER NOT NULL REFERENCES users(id), created_at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS team_members (
+      team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(team_id, user_id));
+    -- Personal board invitations. Pending until the invited account accepts or
+    -- declines in the notification bell; accepting inserts an active membership.
+    CREATE TABLE IF NOT EXISTS board_invites (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      board_id INTEGER NOT NULL REFERENCES team_boards(id), invited_user_id INTEGER NOT NULL REFERENCES users(id),
+      invited_by INTEGER NOT NULL REFERENCES users(id), team_id INTEGER REFERENCES teams(id),
+      status TEXT NOT NULL DEFAULT 'pending', created_at REAL NOT NULL, decided_at REAL);
+    CREATE INDEX IF NOT EXISTS board_invites_user ON board_invites(invited_user_id, status);
     CREATE TABLE IF NOT EXISTS comment_reads (
       user_id INTEGER NOT NULL REFERENCES users(id), card_id INTEGER NOT NULL,
       read_at REAL NOT NULL, PRIMARY KEY(user_id, card_id));

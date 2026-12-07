@@ -91,6 +91,9 @@ def update_card(card_id: int, payload: CardUpdate):
     if "project_id" in updates:
         from app.projects import validate_project
         validate_project(updates["project_id"])
+    # work_type is optional and clearable; store a plain string, never null.
+    if "work_type" in updates:
+        updates["work_type"] = (updates["work_type"] or "").strip()
     card.update(updates)
 
     return card
