@@ -5,7 +5,7 @@
 questions you must be able to answer cold at the end of the day (defense prep,
 rubric: Explainability 20 pts). If something moves, it moves here first.
 
-Last update: 25 Nov 2026, mid "Me/Team views".
+Last update: 7 Dec 2026, Phase 0 "Boards, reusable Teams, invites" landed.
 
 ---
 
@@ -21,6 +21,7 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 | Profiles: account dialog, generated avatars + colour picker, `seed_demo.py` | `01f0ece` → merged `10c965d` |
 | Six-branch integration + drift reconciliation | `398a46c` on `integrate/recheck-fixes` |
 | Dashboard feeds: GET /assistant/proposals, GET /people/{id}/comments | `ed985ba` |
+| Phase 0 — Boards, reusable Teams, automatic directory, board invites, "most handled", `work_type` | `c768baa` (`feat/boards-p2-scoping`) |
 
 ## 🔨 In progress
 
@@ -53,6 +54,8 @@ Last update: 25 Nov 2026, mid "Me/Team views".
 - [ ] **Notifications bell wiring** (backend ready: /notifications, alerts,
       comment_reads; frontend markup partial, JS unwired) + unseen-comment
       dots on board cards.
+      *Board invites now surface in the bell with accept/decline (`c768baa`);
+      alerts, comment_reads and unseen-comment dots are still unwired.*
 - [ ] **Account sheet upgrade** — edit name/skills/job title/contact/status +
       away switch, change-password form, sign-out-everywhere, my-tokens list
       (endpoints already committed on this branch).
