@@ -141,7 +141,8 @@ with connection() as db:
 
 def load_table(name):
     with connection() as db:
-        return {row["id"]: json.loads(row["data"]) for row in db.execute(f"SELECT * FROM {name} ORDER BY id")}
+        # Table name is an internal collection constant, never request input.
+        return {row["id"]: json.loads(row["data"]) for row in db.execute(f"SELECT * FROM {name} ORDER BY id")}  # nosec B608
 
 
 cards = load_table("cards")
@@ -200,10 +201,11 @@ def flush(db):
     # Small-workspace unit of work: update snapshots atomically; never persist
     # passwords or tokens in entity JSON. Separate credential tables below.
     for table, records in (("people", people), ("cards", cards), ("comments", comments), ("proposals", proposals), ("prds", prds), ("projects", projects), ("doc_files", doc_files), ("doc_chunks", doc_chunks)):
-        db.executemany(f"INSERT INTO {table}(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+        # Fixed table names from the tuple above; every value is a bound parameter.
+        db.executemany(f"INSERT INTO {table}(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",  # nosec B608
                        [(key, json.dumps(value, ensure_ascii=False)) for key, value in records.items()])
-        existing = {row[0] for row in db.execute(f"SELECT id FROM {table}")}
-        db.executemany(f"DELETE FROM {table} WHERE id=?", [(key,) for key in existing - records.keys()])
+        existing = {row[0] for row in db.execute(f"SELECT id FROM {table}")}  # nosec B608
+        db.executemany(f"DELETE FROM {table} WHERE id=?", [(key,) for key in existing - records.keys()])  # nosec B608
     db.execute("DELETE FROM prd_revisions WHERE prd_id NOT IN (SELECT id FROM prds)")
     db.execute("DELETE FROM doc_vectors WHERE chunk_id NOT IN (SELECT id FROM doc_chunks)")
     for doc in prds.values():

@@ -97,6 +97,11 @@ def launched(monkeypatch):
             self._target(*self._args)
 
     monkeypatch.setattr(runner_api.threading, "Thread", InlineThread)
+    # Stub the environment-dependent halves too: a developer .env may point
+    # RUNNER_AGENT_USER_ID at a bot that does not exist in the throwaway test DB
+    # (and GITHUB_TOKEN may be absent), neither of which is what these tests assert.
+    monkeypatch.setattr(runner, "config", lambda: runner.RunnerConfig(repo="o/r", token="t"))
+    monkeypatch.setattr(runner, "resolve_agent_user", lambda: {"id": 1, "username": "owner", "is_admin": True})
     monkeypatch.setattr(runner, "run_card",
                         lambda card_id, cfg=None, board=None: calls.append(card_id) or {"status": "passed"})
     return calls

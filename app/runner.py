@@ -392,7 +392,8 @@ def open_pull_request(card: dict, head: str, summary: str, cfg: RunnerConfig) ->
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        # Scheme/host come from the configured GitHub API URL, never card text.
+        with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310
             data = json.loads(response.read().decode())
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")[:400]
@@ -590,7 +591,8 @@ class HttpBoard(BoardClient):
             "Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
             "Accept": "application/vnd.github+json", "User-Agent": "zero-magic-worker"})
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            # URL is the configured local board API (RUNNER_API_URL), not agent/card input.
+            with urllib.request.urlopen(req, timeout=30) as resp:  # nosec B310
                 raw = resp.read()
                 return resp.status, (json.loads(raw) if raw else {})
         except urllib.error.HTTPError as exc:

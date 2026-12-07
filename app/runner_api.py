@@ -152,6 +152,7 @@ def list_runs(card_id: int | None = Query(default=None), user=Depends(require_us
                 return {"runs": []}
             marks = ",".join("?" * len(ids))
             rows = db.execute(
-                f"SELECT * FROM runner_runs WHERE card_id IN ({marks}) "
+                # `marks` is only "?" placeholders; the card ids stay bound parameters.
+                f"SELECT * FROM runner_runs WHERE card_id IN ({marks}) "  # nosec B608
                 "ORDER BY created_at DESC LIMIT 50", ids).fetchall()
     return {"runs": [_view(dict(r), bool(user["is_admin"])) for r in rows]}
