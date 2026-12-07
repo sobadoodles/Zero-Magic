@@ -9,10 +9,12 @@ the raw run log is a server-side triage field, not returned to ordinary members)
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, field_validator
 
+import threading
 import time
 
-from app import storage
+from app import runner, storage
 from app.auth import require_user
+from app.runner import RunnerError
 from app.team_boards import board_for_write
 
 router = APIRouter(prefix="/api/v1/runner", tags=["Runner"], dependencies=[Depends(require_user)])
@@ -85,6 +87,54 @@ def record_run(payload: RunnerRunIn, user=Depends(require_user)):
             body,
         )
     return _view(body, bool(user["is_admin"]))
+
+
+class LaunchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    card_id: int
+
+
+# In-process guard against a double-click starting two runs before either has written its
+# `running` row; the durable half of the guard stays runner_runs' active-run check.
+_launch_lock = threading.Lock()
+_launching: set[int] = set()
+
+
+def _run_in_thread(card_id: int, cfg, agent_user) -> None:
+    try:
+        runner.run_card(card_id, cfg=cfg, board=runner.LocalBoard(agent_user=agent_user))
+    except Exception:  # the run row already records RunnerError; this is the safety net
+        import logging
+        logging.getLogger("zero_magic.runner").exception("in-app agent run crashed: card %s", card_id)
+    finally:
+        with _launch_lock:
+            _launching.discard(card_id)
+
+
+@router.post("/launch", status_code=status.HTTP_202_ACCEPTED)
+def launch_run(payload: LaunchIn, user=Depends(require_user)):
+    """Start an agent run from the site (admin only). Returns immediately; the run executes
+    on a daemon thread with the in-process LocalBoard — legal because this process already
+    owns the SQLite file (single-Uvicorn-worker rule)."""
+    card = _card_on_caller_board(payload.card_id, user)
+    if not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="Only a workspace owner can start an agent run.")
+    if card.get("stage") != "Ready":
+        raise HTTPException(status_code=409,
+                            detail=f"Move the card to Ready first (it is in {card.get('stage')}).")
+    try:
+        cfg = runner.config()
+        agent_user = runner.resolve_agent_user()
+    except RunnerError as exc:
+        raise HTTPException(status_code=503, detail=f"The agent runner is not configured on this server: {exc}")
+    with _launch_lock:
+        if payload.card_id in _launching or runner._has_active_run(payload.card_id):
+            raise HTTPException(status_code=409, detail="An agent run is already in progress for this card.")
+        _launching.add(payload.card_id)
+    threading.Thread(target=_run_in_thread, args=(payload.card_id, cfg, agent_user), daemon=True).start()
+    return {"card_id": payload.card_id, "status": "running",
+            "detail": "Agent started. Watch 'Agent runs' on this card; the PR link appears when it finishes."}
 
 
 @router.get("/runs")

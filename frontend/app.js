@@ -1207,15 +1207,50 @@ function _runRow(run) {
   return row;
 }
 async function renderRuns(card) {
-  const section = $("#card-runs-section"), list = $("#card-runs-list"), live = $("#runs-live");
+  const section = $("#card-runs-section"), list = $("#card-runs-list"), live = $("#runs-live"), btn = $("#run-agent-btn");
   if (!section || !list) return;
+  const isAdmin = !!state.user?.is_admin;
   try {
     const data = await api(`/api/v1/runner/runs?card_id=${card.id}`);
     const runs = data.runs || [];
-    section.hidden = runs.length === 0;
+    const active = runs.some(r => r.status === "running" || r.status === "pending");
+    const canRun = isAdmin && card.stage === "Ready" && !active;
+    section.hidden = runs.length === 0 && !(isAdmin && card.stage === "Ready");
     list.replaceChildren(...runs.map(_runRow));
-    if (live) live.textContent = runs.some(r => r.status === "running") ? "running…" : "";
+    if (btn) {
+      btn.hidden = !isAdmin;
+      btn.disabled = !canRun;
+      btn.textContent = active ? "Running…" : "▶ Run agent";
+      btn.title = active ? "The agent is working on this card now."
+        : card.stage === "Ready" ? "Build this card into a pull request on GitHub."
+        : "Move the card to Ready to run the agent.";
+    }
+    if (live) live.textContent = active ? "working…" : "";
+    if (state.runsWasActive && !active && runs.length) {
+      // The run just finished: the card moved (Checks on success, Building on failure).
+      state.runsWasActive = false;
+      const fresh = await api(`/api/v1/cards/${card.id}`);
+      card.stage = fresh.stage; state.selectedCard = fresh;
+      const stageSelect = $("#stage-select");
+      if (stageSelect && [...stageSelect.options].some(o => o.value === fresh.stage)) stageSelect.value = fresh.stage;
+      await loadBoard();
+    } else state.runsWasActive = active;
   } catch (e) { section.hidden = true; }
+}
+async function launchAgentRun(card) {
+  const btn = $("#run-agent-btn");
+  if (btn) btn.disabled = true;
+  try {
+    await api("/api/v1/runner/launch", json("POST", {card_id: card.id}));
+    notify("#detail-message", "Agent started — it works in a branch and opens a PR here when done.");
+    if (btn) btn.textContent = "Running…";   // optimistic: the first poll may beat the run row
+    state.runsWasActive = true;
+    await renderRuns(card);
+    scheduleRunsRefresh(card);
+  } catch (e) {
+    notify("#detail-message", e.message, true);
+    if (btn) btn.disabled = false;
+  }
 }
 function scheduleRunsRefresh(card) {
   clearTimeout(state.runsTimer);
@@ -1250,6 +1285,8 @@ async function openCard(id, opener, options = {}) {
   showDialog($("#card-drawer"), opener);
   await startThread(card, options.focusComposer);
   renderRuns(card); scheduleRunsRefresh(card);
+  const runBtn = $("#run-agent-btn");
+  if (runBtn) runBtn.onclick = () => launchAgentRun(card);
   if (options.focusComment !== undefined && options.focusComment !== null) focusThreadComment(options.focusComment);
 }
 $("#stage-select").addEventListener("change",async event => {

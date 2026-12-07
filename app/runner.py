@@ -52,7 +52,7 @@ class RunnerConfig:
     base: str = "master"
     remote: str = "origin"
     model: str | None = None
-    timeout: float = 180.0
+    timeout: float = 300.0
     max_cost: float | None = None
     max_turns: int = 25
     keep_worktree: bool = False
@@ -93,7 +93,7 @@ def config() -> RunnerConfig:
         base=os.getenv("RUNNER_BASE", "master"),
         remote=os.getenv("RUNNER_REMOTE", "origin"),
         model=os.getenv("OPENCODE_MODEL"),
-        timeout=float(os.getenv("RUNNER_TIMEOUT", "180")),
+        timeout=float(os.getenv("RUNNER_TIMEOUT", "300")),
         max_cost=float(max_cost) if max_cost else None,
         max_turns=int(os.getenv("RUNNER_MAX_TURNS", "25")),
         keep_worktree=os.getenv("RUNNER_KEEP_WORKTREE") == "1",

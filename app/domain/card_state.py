@@ -13,11 +13,13 @@ depend on it.
 from typing import Callable, Optional
 
 # The only legal moves. Done is terminal. Checks/Validation may return to
-# Building when checks fail or a human sends work back.
+# Building when checks fail or a human sends work back. Building may also return
+# to Ready: that is the retry path for a parked (failed) agent run — without it a
+# failed card could never be re-run, only pushed forward to Checks.
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
     "Spec": {"Ready"},
     "Ready": {"Building"},
-    "Building": {"Checks"},
+    "Building": {"Checks", "Ready"},
     "Checks": {"Validation", "Building"},
     "Validation": {"Done", "Building"},
     "Done": set(),

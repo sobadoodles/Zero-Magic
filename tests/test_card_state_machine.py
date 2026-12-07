@@ -16,7 +16,7 @@ from app.main import app
 LEGAL_PAIRS = {
     ("Spec", "Ready"),
     ("Ready", "Building"),
-    ("Building", "Checks"),
+    ("Building", "Checks"), ("Building", "Ready"),
     ("Checks", "Validation"), ("Checks", "Building"),
     ("Validation", "Done"), ("Validation", "Building"),
 }

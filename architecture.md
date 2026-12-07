@@ -295,6 +295,12 @@ requires documented limitations.
   `/auth/tokens` mint and revoke additionally require the *cookie* path
   (`require_cookie_admin`), so a leaked Bearer token cannot mint a
   replacement.
+  The in-app agent launcher `POST /api/v1/runner/launch` is **admin-only** and
+  board-scoped like the rest of the runner API: a launch spends real model quota
+  and pushes to GitHub, so members get 403, other boards' cards get 404, a
+  non-`Ready` card or an already-active run gets 409, and an unconfigured server
+  gets 503 (`tests/test_runner_api.py::test_launch_is_admin_only` and the five
+  sibling launch tests).
 - **Status:** **Fixed.** Locked by
   `tests/test_persistent_workspace.py::test_private_reads`,
   `::test_private_write`, `::test_invite_once_and_owner_permissions`,

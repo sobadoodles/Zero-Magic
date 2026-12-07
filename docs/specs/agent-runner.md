@@ -212,3 +212,46 @@ CI result on the card and the reviewer agent (Week 9); the poll-loop worker itse
 - `app/document_worker.py` — the bounded, fail-closed subprocess pattern this mirrors.
 - `app/model_limit.py` — durable per-account budget; this adds a per-**card** cap.
 - `architecture.md` — OWASP A01/A02/A05/A06/A08 rows to update when P1 lands.
+
+## In-app launch (7 Dec 2026): the "Run agent" button
+
+**Problem:** until now a run could only be started from a shell (`python -m app.worker`), so the
+feature was invisible to anyone using only the site.
+
+**Decision:** `POST /api/v1/runner/launch {card_id}` starts the run **inside the web process**
+on a daemon thread, using `LocalBoard` — the same in-process board client the CLI uses. This is
+safe under the project's single-Uvicorn-worker rule (the worker process needed `HttpBoard`
+precisely because it was a *separate* process; here the server owns both the DB and the run).
+The poll worker keeps working unchanged, and either path refuses a card that already has an
+active run, so the two cannot double-build one card.
+
+Rules:
+- **Admin only** (403 otherwise): a launch spends real model quota and pushes to GitHub, so it
+  is not a member-level action. Board-scoped exactly like `GET/POST /runs` (404 for other boards).
+- Card must be **Ready** (409 otherwise); one active run per card (409 on double-click, guarded
+  by an in-process launch set *and* the existing `runner_runs` active-run check).
+- **503** with a plain-language detail when the server is not configured (`GITHUB_TOKEN` /
+  `GITHUB_REPO` missing) — the button explains instead of failing silently.
+- Returns **202** immediately; the run row then appears as `running` and the card drawer's
+  "Agent runs" panel polls it every 5 s. No new write path to the board: the run's own
+  write-back (Checks + PR comment) is the existing P2 code, triggered by an explicit human click.
+
+**Stage-machine fix this forced:** the first live click failed (`timeout`), and retrying
+exposed that `Building → Ready` was **illegal** in `app/domain/card_state.py` — so the P1
+"move it back to Ready to retry" contract was impossible to honour. `Building → Ready` is now
+a legal transition (send a parked card back for another attempt), covered by
+`tests/test_runner_api.py::test_a_parked_failed_card_can_be_sent_back_to_ready_and_retried`
+and the exhaustive matrix in `tests/test_card_state_machine.py`.
+
+Caveat (documented for the user): launching from the site needs the server running **without**
+`--reload`, because a reload kills the process and takes the agent's run with it. Long runs are
+a background thread by design; the HTTP request itself returns in milliseconds. The first live
+button click also exposed that the old default `RUNNER_TIMEOUT=180` was too tight for a trivial
+card (the run failed `timeout` while the UI correctly showed it), so the default is now **300 s**
+— still a hard cap, but one a small card can actually finish inside.
+
+**Frontend:** the drawer's "Agent runs" section gains a "Run agent" button (visible to admins,
+enabled only while the card is Ready and no run is active). While a run is active the button
+reads "Running…"; when the run reaches a terminal state the board reloads so the card's stage
+moves to `Checks` (or `Building` on failure) without a manual refresh. Cache-buster bumped in
+the same commit, per the frontend law.

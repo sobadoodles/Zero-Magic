@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Zero Magic — Board</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2026-12-07-02">
+  <link rel="stylesheet" href="/static/styles.css?v=2026-12-07-03">
   <script defer src="/static/vendor/marked.umd.js"></script>
   <script defer src="/static/vendor/purify.min.js"></script>
-  <script defer src="/static/app.js?v=2026-12-07-02"></script>
+  <script defer src="/static/app.js?v=2026-12-07-03"></script>
 </head>
 <body>
 <section id="auth-screen" class="auth-screen" aria-labelledby="auth-heading" hidden>
@@ -157,6 +157,7 @@
       <section class="drawer-section" id="card-runs-section" hidden>
         <div class="drawer-section-head">
           <h3 class="drawer-section-title">Agent runs</h3>
+          <button type="button" id="run-agent-btn" class="button-quiet" title="Build this Ready card into a pull request">▶ Run agent</button>
           <span id="runs-live" class="muted small"></span>
         </div>
         <div id="card-runs-list" class="runs-list"></div>

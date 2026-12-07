@@ -4,6 +4,7 @@ Uses the real app via TestClient against the throwaway DB; no runner subprocess.
 """
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -75,3 +76,101 @@ def test_list_without_card_returns_caller_board_runs():
     c.post("/api/v1/runner/runs", json=body(cid, run_id="r5"))
     runs = c.get("/api/v1/runner/runs").json()["runs"]
     assert any(r["id"] == "r5" for r in runs)
+
+
+# --- in-app launch (the site's "Run agent" button) ------------------------------
+
+from app import runner, runner_api  # noqa: E402
+from app.runner import RunnerError  # noqa: E402
+
+
+@pytest.fixture
+def launched(monkeypatch):
+    """No real agent, no real thread: run_card is recorded and the thread runs inline."""
+    calls = []
+
+    class InlineThread:
+        def __init__(self, target=None, args=(), daemon=None, **kw):
+            self._target, self._args = target, args
+
+        def start(self):
+            self._target(*self._args)
+
+    monkeypatch.setattr(runner_api.threading, "Thread", InlineThread)
+    monkeypatch.setattr(runner, "run_card",
+                        lambda card_id, cfg=None, board=None: calls.append(card_id) or {"status": "passed"})
+    return calls
+
+
+def ready(c):
+    cid = new_card(c)
+    assert c.patch(f"/api/v1/cards/{cid}/stage", json={"stage": "Ready"}).status_code == 200
+    return cid
+
+
+def test_launch_starts_a_run_for_a_ready_card(launched):
+    c = owner()
+    cid = ready(c)
+    r = c.post("/api/v1/runner/launch", json={"card_id": cid})
+    assert r.status_code == 202, r.text
+    assert r.json()["status"] == "running"
+    assert launched == [cid]
+
+
+def test_launch_requires_ready_stage(launched):
+    c = owner()
+    cid = new_card(c)  # Spec
+    r = c.post("/api/v1/runner/launch", json={"card_id": cid})
+    assert r.status_code == 409 and "Ready" in r.json()["detail"]
+    assert launched == []
+
+
+def test_launch_unknown_card_is_404_and_anonymous_is_401(launched):
+    c = owner()
+    assert c.post("/api/v1/runner/launch", json={"card_id": 999999}).status_code == 404
+    assert TestClient(app).post("/api/v1/runner/launch", json={"card_id": 1}).status_code == 401
+
+
+def test_launch_rejects_a_card_with_an_active_run(launched):
+    c = owner()
+    cid = ready(c)
+    c.post("/api/v1/runner/runs", json=body(cid, run_id="live", status="running"))
+    r = c.post("/api/v1/runner/launch", json={"card_id": cid})
+    assert r.status_code == 409 and "already in progress" in r.json()["detail"]
+    assert launched == []
+
+
+def test_launch_reports_503_when_the_server_is_not_configured(launched, monkeypatch):
+    c = owner()
+    cid = ready(c)
+    monkeypatch.setattr(runner, "config",
+                        lambda: (_ for _ in ()).throw(RunnerError("push", "GITHUB_TOKEN is not set")))
+    r = c.post("/api/v1/runner/launch", json={"card_id": cid})
+    assert r.status_code == 503 and "not configured" in r.json()["detail"]
+    assert launched == []
+
+
+def test_a_parked_failed_card_can_be_sent_back_to_ready_and_retried(launched):
+    """The UI retry exposed that Building -> Ready used to be illegal, so a failed
+    (parked) card could never actually be re-run despite the P1 comment saying so."""
+    c = owner()
+    cid = ready(c)
+    assert c.patch(f"/api/v1/cards/{cid}/stage", json={"stage": "Building"}).status_code == 200
+    retry = c.patch(f"/api/v1/cards/{cid}/stage", json={"stage": "Ready"})
+    assert retry.status_code == 200, retry.text
+    assert c.post("/api/v1/runner/launch", json={"card_id": cid}).status_code == 202
+    assert launched == [cid]
+
+
+def test_launch_is_admin_only(launched):
+    c = owner()
+    cid = ready(c)
+    person = c.post("/api/v1/people", json={"name": "Mina", "skills": ["Testing"]}).json()
+    invite = c.post("/api/v1/auth/invitations", json={"person_id": person["id"]}).json()
+    m = TestClient(app)
+    assert m.post("/api/v1/auth/accept-invite",
+                  json={"username": "mina", "password": PASS, "token": invite["token"]}).status_code == 201
+    r = m.post("/api/v1/runner/launch", json={"card_id": cid})
+    assert r.status_code == 403, r.text
+    assert launched == []
+
