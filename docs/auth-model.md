@@ -12,7 +12,8 @@ each of those has two credential paths.
 
 | Identity | Where it lives | How it authenticates | What it can do |
 |---|---|---|---|
-| **Owner** | `users.is_admin = 1` (`app/storage.py:60`) — exactly one row, seeded by `POST /auth/setup` (`app/auth.py:116–138`) | **Cookie** `zero_magic_session` or **Bearer** `Authorization: Bearer <api_token>`; both resolve to the same `users` row | All member powers **plus** invitations, people creation, any-record override, and minting / listing / revoking API tokens (mint + revoke additionally require the cookie path) |
+| **Owner** | `users.is_admin = 1` (`app/storage.py:60`) — exactly one row, seeded by `POST /auth/setup` (`app/auth.py:116–138`) | **Cookie** `zero_magic_session` or **Bearer** `Authorization: Bearer <api_token>`; both resolve to the same `users` row | All member powers **plus** invitations, people creation, any-record override, minting / listing / revoking API tokens (mint + revoke additionally require the cookie path), and **implicit Leader of every board** |
+| **Leader** | `board_members.role = 'leader'` for one `team_board` — appointed by that board's owner | Cookie or Bearer, same as any account | Member powers **plus** approve/reject join requests, appoint or demote leaders (never the owner), and reassign cards on that board |
 | **Member** | `users.is_admin = 0` — any second account via `POST /auth/accept-invite` (`auth.py:358`) **or** self-serve `POST /auth/register` (`auth.py::register`, which also creates the person profile in the same transaction) | Cookie (Bearer minting is admin-only, so members never have tokens) | Board use: cards, comments, briefs, projects, knowledge — with per-record ownership gates |
 | **Agent (assistant)** | No account. Model calls run *under the signed-in user's session* inside `app/assistant.py` | Cannot present credentials of any kind | Only **stages** writes as proposals; the human's own confirm finalises them |
 
@@ -66,7 +67,8 @@ sending `author`/`author_id` in the payload is a 422.
 |---|---|---|---|
 | `POST /people` | ✓ | **403** | `Depends(require_admin)` (`app/team.py:47`) |
 | `PATCH /people/{id}` | ✓ | own (else 403) | `team.py:56–58`: `"Only the owner or this person can edit this profile."` |
-| `PATCH /cards/{id}/assignee` | ✓ | ✓ | Human-kind only; unknown `person_id` → 404 |
+| `PATCH /cards/{id}/assignee` | ✓ | ✓ | Human-kind only; unknown `person_id` → 404; assignee must belong to (or have home-board access to) the card's board |
+| `PATCH /cards/{id}/user-state` | ✓ | ✓ | Personal triage, **self-only** (user id from the session); another board's card → 404. Priority and the one focus pin per (user, board) are private and never merged into the card payload |
 
 ### Team boards (`/api/v1/team-boards/*`)
 
@@ -76,7 +78,10 @@ sending `author`/`author_id` in the payload is a 422.
 | `POST /team-boards` | ✓ | ✓ | Creator becomes board owner |
 | `POST /team-boards/{id}/select` | ✓ | member only (else 404) | Persists `board_selections`; drives card/project listing and stamping |
 | `GET /team-boards/selection` | ✓ | own | The stored selection, or the default board |
-| `POST /team-boards/{id}/members` etc. | ✓ | board owner/leader | Membership admin is board-scoped |
+| `POST /team-boards/{id}/members` etc. | ✓ | board owner/leader | Membership admin is board-scoped; a leader's direct add becomes a pending request |
+| `POST /team-boards/{id}/requests/{uid}/approve\|reject` | ✓ | board owner/leader | Leader decisions join the same two-claims-one-winner probe (`tests/test_team_boards.py`) |
+| `PATCH /team-boards/{id}/members/{uid}` | ✓ | board owner/leader | Member ↔ Leader only; the owner's role is 422. Owners appoint the first leader |
+| `DELETE /team-boards/{id}/members/{uid}`, `POST /join-code/rotate`, `PATCH /team-boards/{id}` | ✓ | **403** | Owner-only: leaders appoint/demote, they do not remove people or rotate codes |
 
 Access rule: `accessible_board_ids` = every board for the workspace owner;
 for everyone else active `board_members` rows **plus the home board** (invited
@@ -146,6 +151,9 @@ for agents — is the one genuine gap"*. Each clause is locked by a named test:
 | AI-written operations **cannot skip confirmation** | Model has no confirm tool; every write goes `preview → approve → receipt` | `tests/test_assistant_actions.py::test_injected_card_text_cannot_trigger_writes`; `tests/test_agent_actions.py::test_injected_card_text_cannot_self_apply` (unauth self-confirm → 401) |
 | **Real Bearer API tokens** for external callers (last gap the plan named) | `require_user` Bearer fallback (`auth.py:78–110`); `api_tokens` table (`storage.py`); `require_cookie_admin` for mint/revoke (`auth.py`) | `tests/test_api_tokens.py` — 22 tests covering positive Bearer read/write/assistant, bad / expired / revoked tokens all 401, escalation guards, admin-only for members, cap at 20, plaintext never in DB, `last_used_at` updates only on success, password reset revokes tokens |
 | Self-serve **sign-up never mints an owner**, needs an owner first, is throttled, uniqueness-checked, and rolls back on a bad join code; the handle directory is admin-only | `app/auth.py::register` / `check_username` / `directory` | `tests/test_register.py` — 20 tests: `::test_register_blocked_until_an_owner_exists`, `::test_register_never_admin_even_if_payload_injects_role`, `::test_register_ip_throttle_forty_two_nine`, `::test_register_invalid_join_code_409_and_creates_no_account`, `::test_directory_member_forbidden_anonymous_unauthorized` |
+| **Leaders decide joins** and **appoint/demote leaders but never the owner**; plain members cannot; board settings stay owner-only | `manages_board` (`app/team_boards.py`), used by `decide` and `set_member_role`; `add_member`/`invite_to_board` already accept leaders (pending) | `tests/test_leader_and_triage.py::test_leader_decides_join_requests_and_appoints_leaders_but_not_the_owner` |
+| **Personal triage is self-only and private**: priority + one focus pin per (user, board), 404 off-board, never in the shared card payload | `card_user_state` (`app/storage.py`) + `cards.set_card_user_state` (`app/cards.py`) | `tests/test_leader_and_triage.py::test_triage_is_private_and_one_focus_pin_per_board`, `::test_user_state_is_404_for_a_card_on_another_board` |
+| **Cross-board references are refused**: a card cannot link another board's project or prerequisite, and a person without access cannot be assigned | `validate_project(..., user)`, dependency board check, `team.assign_person` | `tests/test_leader_and_triage.py::test_a_card_cannot_link_a_project_from_another_board`, `::test_dependencies_and_assignees_cannot_cross_boards`; isolation itself: `tests/test_board_switching.py` |
 
 ## 4. What "done" looks like
 
@@ -171,9 +179,11 @@ for agents — is the one genuine gap"*. Each clause is locked by a named test:
 2. **Tokens are unscoped.** A token is not a subset of permissions; it is the
    whole owner. Scoped tokens (`read-only`, `board-only`, etc.) would need a
    router-level allowlist — recorded as out-of-scope in the spec.
-3. **No per-card privacy.** A signed-in member (or a bearer caller acting as
-   that member) sees every card. Explicit non-goal
-   (PROJECT-KNOWLEDGE.md §5).
+3. **No per-card privacy.** A signed-in member on the board (or a bearer
+   caller acting as that member) sees every card on that board. Explicit
+   non-goal (PROJECT-KNOWLEDGE.md §5). Personal triage — priority and the
+   focus pin — is **not card data**: it lives in `card_user_state`, is keyed to
+   the account and board, and is never returned in the shared card payload.
 4. **No audit log.** `login_attempts` (rate-limit evidence) and
    `api_tokens.last_used_at` are the only durable security-relevant
    records. See A09 in `architecture.md` OWASP checklist.

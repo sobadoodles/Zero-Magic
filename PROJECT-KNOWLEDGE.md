@@ -111,8 +111,11 @@ Transactional **SQLite snapshot** pattern:
   snapshot-participating), `doc_vectors` (chunk_id PK, JSON `{model, vector}` — read/written
   directly, pruned by flush when its chunk disappears).
 - Week-7 team tables: `team_boards` (Boards), `board_members` (per-board membership + role +
-  join status), `teams` + `team_members` (reusable saved Teams), `board_invites` (pending
-  board invitations), `member_profiles` (per-board skill/responsibility overrides).
+  join status), `board_selections` (one persisted "current board" per account),
+  `card_user_state` (private triage: priority + one focus pin per user/board, partial unique
+  index), `teams` + `team_members` (reusable saved Teams), `board_invites` (pending
+  board invitations), `member_profiles` (per-board skill/responsibility overrides),
+  `audit_log` (board actions) and `alerts` (owner notifications).
 - On boot, dicts are loaded from SQLite; `Counter` starts at `max(existing)+1, stored_value`
   so **deleted IDs are never reused, even across restarts**.
 - `flush()` is a **full unit-of-work**: upsert every record, delete rows that vanished,
@@ -128,9 +131,9 @@ Transactional **SQLite snapshot** pattern:
 | `main.py` | App assembly, security middleware, static serving, `/health` |
 | `auth.py` | Owner setup, login/logout, scrypt passwords, hashed 30-day session cookies, hashed one-use 48h invitations, persistent login throttling |
 | `team.py` | People CRUD (incl. `avatar_color` for generated avatars) + `PATCH /cards/{id}/assignee` (human-kind assignee) |
-| `team_boards.py` | Boards (`team_boards`): create, join (code → membership immediately), owner approve/reject for legacy pending rows, rotate code, remove member, invite people/Teams; audit log; default board on first access |
+| `team_boards.py` | Boards (`team_boards`): create, join (code → membership immediately), owner/leader approve-reject, member↔leader role changes, rotate code, remove member, invite people/Teams; per-account `board_selections`; audit log; default board on first access |
 | `teams.py` | Workplace directory (`GET /directory`), reusable saved Teams CRUD, and the invite inbox (`GET /invites`, accept/decline). A Team invite is a checked snapshot, not a live sync |
-| `cards.py` | Card CRUD, stage machine, prerequisite Building guard, comments (server-controlled author), cascade-safe delete |
+| `cards.py` | Card CRUD, stage machine, prerequisite Building guard, comments (server-controlled author), cascade-safe delete, personal triage (`PATCH /cards/{id}/user-state`) |
 | `schemas.py` | `NonBlankText` (strip + must contain a *visible printable* char), Card/Comment models, `CardStage` enum |
 | `assistant.py` | Chat (discuss/plan/assign) + the acting agent (tools; reads run, writes stage); immutable proposals, confirm/cancel, receipts, context fingerprinting, prompt-injection defense |
 | `llm.py` | Groq via OpenAI SDK: `ask_model` (fallback chain, JSON mode) + `ask_structured` (Instructor, ≤2 models, ≤2 validation attempts/model, reask on invalid) |
@@ -145,7 +148,7 @@ Transactional **SQLite snapshot** pattern:
 | `knowledge.py` | **Document knowledge library**: stored reviewed passages in SQLite (`doc_files`/`doc_chunks` snapshots + `doc_vectors` table), save/replace with size caps + board (`project_id`/`status`) attachment, re-attach, keyword+optional-semantic retrieval with board scoping, lazy fastembed (single-flight), grounded `/ask`; all routes login-gated |
 | `document_qa.py` | **Strict grounded answering core** (shared by CLI + `/ask`): `[K#]` passage labelling, untrusted-data prompt, `GroundedAnswer` contract (cite-when-found / plain-statement-not-found), application-answered empty retrieval (no model call), citation→document/page/quote mapping |
 
-### 3.4 Complete API surface (95 operations, all `/api/v1/*` require login except auth)
+### 3.4 Complete API surface (98 operations, all `/api/v1/*` require login except auth)
 
 **Accounts** — `GET /auth/status` · `POST /auth/setup` · `POST /auth/login` ·
 `POST /auth/logout` · `GET /auth/me` · `POST /auth/invitations` (admin) ·
@@ -155,7 +158,8 @@ Transactional **SQLite snapshot** pattern:
 
 **Cards** — `POST/GET /cards` · `GET/PATCH/DELETE /cards/{id}` ·
 `PATCH /cards/{id}/stage` · `POST/GET /cards/{id}/comments` ·
-`PATCH /cards/{id}/dependencies` · `PATCH /cards/{id}/assignee` *(People tag)*
+`PATCH /cards/{id}/dependencies` · `PATCH /cards/{id}/assignee` *(People tag)* ·
+`PATCH /cards/{id}/user-state` *(private triage)*
 
 **Assistant** — `POST /assistant/chat` · `POST /assistant/agent` ·
 `POST /assistant/proposals/{id}/confirm` ·
@@ -175,10 +179,11 @@ Transactional **SQLite snapshot** pattern:
 *(no direct `DELETE /projects/{id}` — 405 by design)*
 
 **Boards (`team_boards`)** — `GET/POST /team-boards` · `PATCH /team-boards/{id}` ·
-`POST /team-boards/join` · `GET/POST /team-boards/{id}/members` ·
+`POST /team-boards/join` · `POST /team-boards/{id}/select` ·
+`GET /team-boards/selection` · `GET/POST /team-boards/{id}/members` ·
 `PATCH/DELETE /team-boards/{id}/members/{user_id}` ·
 `PUT/DELETE /team-boards/{id}/members/{user_id}/skills` ·
-`POST /team-boards/{id}/requests/{user_id}/approve|reject` (legacy pending rows) ·
+`POST /team-boards/{id}/requests/{user_id}/approve|reject` ·
 `POST /team-boards/{id}/join-code/rotate` · `POST /team-boards/{id}/invites`
 
 **Teams & directory** — `GET /directory` · `GET/POST /teams` ·
@@ -211,7 +216,16 @@ Also: `GET /health`, `GET /` (app), `/docs` Swagger UI.
 - `GET /cards` adds a computed `comment_count` without mutating stored data.
 - Assignment: `PATCH /cards/{id}/assignee` with `{"person_id": int|null}`; stored as
   `{"kind":"human","identifier":"<person_id>"}`; unknown person → 404; unassignment via
-  explicit null (the key is *required* — missing key is 422).
+  explicit null (the key is *required* — missing key is 422). The assignee must have access
+  to the card's board (404 otherwise); a profile-only legacy person has no board and may
+  only be assigned by the workspace owner.
+- **Personal triage**: `PATCH /cards/{id}/user-state` with `{"priority": "high|normal|low"|null,
+  "focus": bool}`. Self-only (account from the session), 404 for another board's card,
+  `priority: null` clears. One focus pin per (user, board) — pinning another card moves it.
+  Stored in `card_user_state`, never merged into the shared card payload.
+- **Cross-board references**: a card cannot adopt another board's project, depend on another
+  board's card, or assign a person with no access to its board (all 404, so ids are not
+  existence oracles).
 - **Prerequisite guard**: a card may enter `Ready` while unfinished prerequisites exist, but
   `Building` is blocked (409, listing `#id`s) until every `depends_on` card is `Done`. The
   guard lives server-side in `change_card_stage`, so UI/API/AI can't skip it.

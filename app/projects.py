@@ -62,9 +62,17 @@ class DeleteApproval(BaseModel):
     confirm_name: str=Field(max_length=80)
 
 
-def validate_project(project_id):
-    if project_id is not None and project_id not in storage.projects:
+def validate_project(project_id, user=None):
+    """Reference check for cards/briefs. With ``user``, a project on a board the
+    caller cannot see is 404, so a cross-board project id cannot be linked."""
+    if project_id is None:
+        return
+    if project_id not in storage.projects:
         raise HTTPException(404,'Project not found. Refresh and select an existing project.')
+    if user is not None:
+        from app.team_boards import ensure_record_access
+        with storage.transaction() as db:
+            ensure_record_access(db, storage.projects[project_id], user, "Project")
 
 
 def project_for(ident, user=None):

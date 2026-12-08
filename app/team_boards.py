@@ -578,10 +578,10 @@ def invite_to_board(board_id: int, payload: InviteInput, user=Depends(require_us
 @router.patch("/{board_id}/members/{target_user_id}")
 def set_member_role(board_id: int, target_user_id: int, payload: MemberRole,
                     user=Depends(require_user)):
-    """Owner-only Member <-> Leader switch. The owner role itself is never
+    """Owner or Leader Member <-> Leader switch. The owner role itself is never
     editable here; ownership transfer is a separate decision."""
     with storage.transaction() as db:
-        owner_of(db, board_id, user)
+        manages_board(db, board_id, user)
         row = db.execute("SELECT role, status FROM board_members WHERE board_id=? AND user_id=?",
                          (board_id, target_user_id)).fetchone()
         if row is None:
@@ -598,11 +598,13 @@ def set_member_role(board_id: int, target_user_id: int, payload: MemberRole,
 
 def decide(board_id, target_user_id, user, approve):
     with storage.transaction() as db:
-        owner_of(db, board_id, user)
-        row = db.execute("SELECT status FROM board_members WHERE board_id=? AND user_id=?",
+        board = manages_board(db, board_id, user)
+        row = db.execute("SELECT role, status FROM board_members WHERE board_id=? AND user_id=?",
                          (board_id, target_user_id)).fetchone()
         if row is None:
             raise HTTPException(404, "No such join request.")
+        if row["role"] == "owner" or target_user_id == board["owner_user_id"]:
+            raise HTTPException(422, "The board owner's membership cannot be changed here.")
         if row["status"] != "pending":
             raise HTTPException(409, "This person is already a member.")
         if approve:

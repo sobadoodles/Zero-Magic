@@ -5,6 +5,7 @@ from app.auth import require_user
 
 from app import storage, team
 from datetime import datetime, timezone
+import time
 
 from app.schemas import (
     CardCreate,
@@ -20,6 +21,14 @@ router = APIRouter(prefix="/api/v1/cards", tags=["Cards"], dependencies=[Depends
 class DependenciesUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     depends_on: list[int] = Field(default_factory=list, max_length=30)
+
+
+class CardUserStateInput(BaseModel):
+    """Personal triage. `priority: null` clears the priority; omitting a field
+    leaves it unchanged. A body with neither field is a client bug, not a no-op."""
+    model_config = ConfigDict(extra="forbid")
+    priority: str | None = Field(default=None, pattern="^(high|normal|low)$")
+    focus: bool | None = None
 
 
 # Week 5 three-tier: the rules moved to app/domain/card_state.py; these names
@@ -47,7 +56,7 @@ def _scoped_card(card_id: int, user) -> dict:
 def create_card(payload: CardCreate, user=Depends(require_user)):
     from app.projects import validate_project
     from app.team_boards import board_for_write
-    validate_project(payload.project_id)
+    validate_project(payload.project_id, user)
     card_id = next(storage.card_ids)
 
     card = {
@@ -99,7 +108,7 @@ def update_card(card_id: int, payload: CardUpdate, user=Depends(require_user)):
     updates = payload.model_dump(exclude_unset=True)
     if "project_id" in updates:
         from app.projects import validate_project
-        validate_project(updates["project_id"])
+        validate_project(updates["project_id"], user)
     # work_type is optional and clearable; store a plain string, never null.
     if "work_type" in updates:
         updates["work_type"] = (updates["work_type"] or "").strip()
@@ -152,6 +161,9 @@ def update_dependencies(card_id: int, payload: DependenciesUpdate, user=Depends(
     a bad edge.
     """
     card = _scoped_card(card_id, user)
+    from app.team_boards import record_board_id
+    with storage.transaction() as db:
+        card_board = record_board_id(db, card)
 
     ids = list(dict.fromkeys(payload.depends_on))
     if len(ids) != len(payload.depends_on):
@@ -159,7 +171,14 @@ def update_dependencies(card_id: int, payload: DependenciesUpdate, user=Depends(
     if card_id in ids:
         raise HTTPException(status_code=422, detail="A card cannot depend on itself.")
     for dependency_id in ids:
-        if dependency_id not in storage.cards:
+        dependency = storage.cards.get(dependency_id)
+        # Cross-board prerequisites are refused as 404: a guessed id on another
+        # team's board must not confirm that it exists or let the boards link.
+        if dependency is None:
+            raise HTTPException(status_code=404, detail=f"Prerequisite #{dependency_id} does not exist.")
+        with storage.transaction() as db:
+            dependency_board = record_board_id(db, dependency)
+        if dependency_board != card_board:
             raise HTTPException(status_code=404, detail=f"Prerequisite #{dependency_id} does not exist.")
 
     def reaches(start: int, target: int, seen: set[int]) -> bool:
@@ -244,3 +263,51 @@ def change_card_stage(card_id: int, payload: CardStageUpdate, user=Depends(requi
     who_id, who = actor_of(user)
     record(card, "moved", who_id, who, f"{previous_stage} → {requested_stage}")
     return card
+
+
+@router.patch("/{card_id}/user-state")
+@storage.synchronized
+def set_card_user_state(card_id: int, payload: CardUserStateInput,
+                        user=Depends(require_user)):
+    """Personal triage for one card: priority and the single focus pin per
+    (user, board). Self-only by construction (the user id comes from the
+    session) and 404 for a card on a board the caller cannot see. This state is
+    private: it is never merged into the card payload other people read."""
+    fields = payload.model_fields_set
+    if not fields:
+        raise HTTPException(status_code=422, detail="Send a priority, a focus value, or both.")
+    if "focus" in fields and payload.focus is None:
+        raise HTTPException(status_code=422, detail="Focus must be true or false.")
+
+    card = _scoped_card(card_id, user)
+    from app.team_boards import record_board_id
+    now = time.time()
+    with storage.transaction() as db:
+        board_id = record_board_id(db, card)
+        row = db.execute(
+            "SELECT priority, focus FROM card_user_state WHERE user_id=? AND card_id=?",
+            (user["id"], card_id)).fetchone()
+        priority = row["priority"] if row else None
+        focus = bool(row["focus"]) if row else False
+        if "priority" in fields:
+            priority = payload.priority
+        if "focus" in fields:
+            focus = bool(payload.focus)
+            if focus:
+                # One focus pin per (user, board): pinning another card moves it.
+                db.execute(
+                    "UPDATE card_user_state SET focus=0, updated_at=? "
+                    "WHERE user_id=? AND board_id=? AND focus=1 AND card_id<>?",
+                    (now, user["id"], board_id, card_id))
+        if row:
+            db.execute(
+                "UPDATE card_user_state SET board_id=?, priority=?, focus=?, updated_at=? "
+                "WHERE user_id=? AND card_id=?",
+                (board_id, priority, int(focus), now, user["id"], card_id))
+        else:
+            db.execute(
+                "INSERT INTO card_user_state(board_id, priority, focus, updated_at, user_id, card_id) "
+                "VALUES (?,?,?,?,?,?)",
+                (board_id, priority, int(focus), now, user["id"], card_id))
+        return {"card_id": card_id, "board_id": board_id, "priority": priority,
+                "focus": focus, "updated_at": now}

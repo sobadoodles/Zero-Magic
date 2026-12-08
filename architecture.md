@@ -312,6 +312,20 @@ requires documented limitations.
   `docs/specs/board-switching.md`; locked by `tests/test_board_switching.py`
   (cross-board 404s, home-board fallback, two-board switching, project and
   profile-comment leakage) and `tests/browser/check_board_switching.py`.
+  **Cross-board references (2026-12-09):** a card cannot adopt another board's
+  project (card create/update re-check the project through
+  `validate_project(..., user)`), cannot depend on another board's card
+  (dependency ids resolve per board), and cannot be assigned to a person who
+  has no access to that board. Each is **404**, never 403 or 422-that-confirms,
+  so a guessed id is not an existence oracle. **Leader powers** are board-scoped
+  through `manages_board` (`app/team_boards.py`): a leader may approve/reject
+  joins and appoint/demote members and leaders, but never touch the owner; board
+  deletion/removal/rotation stays owner-only. **Personal triage** is the first
+  genuinely private state: `card_user_state` keeps a priority and one focus pin
+  per (user, board), self-only via `PATCH /cards/{id}/user-state`, and is never
+  merged into the shared card payload. Locked by
+  `tests/test_leader_and_triage.py` (leader decisions, focus uniqueness,
+  off-board 404, cross-board project/dependency/assignee refusals).
 - **Status:** **Fixed.** Locked by
   `tests/test_persistent_workspace.py::test_private_reads`,
   `::test_private_write`, `::test_invite_once_and_owner_permissions`,

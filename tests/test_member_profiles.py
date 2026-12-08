@@ -155,9 +155,11 @@ def test_owner_add_is_direct_and_a_leader_add_waits_for_approval():
     roster = boss.get(f"/api/v1/team-boards/{board['id']}/members").json()
     sara_row = [m for m in roster["members"] if m["username"] == "sara"][0]
     assert sara_row["status"] == "pending"
-    # A leader cannot promote their own request into access.
-    assert lead.post(f"/api/v1/team-boards/{board['id']}/requests/{sara_user['id']}/approve",
-                     json={}).status_code == 403
+    # A leader may approve a pending join (Phase 2 Leader power); the owner is
+    # no longer the only decision-maker.
+    approved = lead.post(f"/api/v1/team-boards/{board['id']}/requests/{sara_user['id']}/approve",
+                         json={})
+    assert approved.status_code == 200 and approved.json()["status"] == "active"
 
 
 def test_plain_members_cannot_add_and_missing_accounts_are_404():
@@ -172,7 +174,7 @@ def test_plain_members_cannot_add_and_missing_accounts_are_404():
 
 # --------------------------------------------------------------- role switch
 
-def test_role_switch_is_owner_only_and_never_touches_the_owner_row():
+def test_role_switch_allows_leaders_but_never_touches_the_owner_row():
     boss, owner_user = workspace()
     created = boss.post("/api/v1/team-boards", json={"name": "Atlas"}).json()
     board_id = created["board"]["id"]
@@ -187,9 +189,15 @@ def test_role_switch_is_owner_only_and_never_touches_the_owner_row():
     # The owner role is immutable through this route.
     assert boss.patch(f"/api/v1/team-boards/{board_id}/members/{owner_user['id']}",
                       json={"role": "leader"}).status_code == 422
-    # A leader cannot demote or promote anyone, themselves included.
+    # A leader may demote or promote members, themselves included; demoting
+    # themselves immediately drops the powers.
     assert mina.patch(f"/api/v1/team-boards/{board_id}/members/{mina_user['id']}",
-                      json={"role": "member"}).status_code == 403
+                      json={"role": "member"}).status_code == 200
+    assert mina.patch(f"/api/v1/team-boards/{board_id}/members/{mina_user['id']}",
+                      json={"role": "leader"}).status_code == 403
+    # The owner can restore the leader role.
+    assert boss.patch(f"/api/v1/team-boards/{board_id}/members/{mina_user['id']}",
+                      json={"role": "leader"}).status_code == 200
     # Invalid roles are rejected by the schema.
     assert boss.patch(f"/api/v1/team-boards/{board_id}/members/{mina_user['id']}",
                       json={"role": "owner"}).status_code == 422
@@ -197,7 +205,7 @@ def test_role_switch_is_owner_only_and_never_touches_the_owner_row():
     assert boss.patch(f"/api/v1/team-boards/{board_id}/members/9999",
                       json={"role": "leader"}).status_code == 404
     sara, sara_user = account("sara", "Sara Musavi")
-    # A leader's addition stays pending until the owner decides.
+    # A leader's addition stays pending until the owner or a leader decides.
     assert add(mina, board_id, sara_user["id"]).json()["status"] == "pending"
     assert boss.patch(f"/api/v1/team-boards/{board_id}/members/{sara_user['id']}",
                       json={"role": "leader"}).status_code == 409

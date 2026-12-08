@@ -48,6 +48,11 @@ Last update: 7 Dec 2026, Phase 1 "design system + shell" landed.
       Build order: 1) inline approvals + reply (no P2 needed) · 2) P2
       scoping · 3) Leader role + join-approval UI · 4) `card_user_state`
       triage · 5) P3/P4 board-scoped docs/dashboard.
+      *Backend part of 2-4 shipped 9 Dec: board switching/scoping (`cfb55ee`),
+      cross-board references 404, Leader join decisions + member↔leader role
+      changes, and `card_user_state` with `PATCH /cards/{id}/user-state`.
+      Locked by `tests/test_board_switching.py` and
+      `tests/test_leader_and_triage.py`. The Leader/triage UI stays in phases 3-4.*
 - [x] **Project log** — shipped this batch: card_events stream (created/moved/
       commented/assigned/unassigned), GET /projects/{id}/activity, "Log"
       button per project row, dialog verified by screenshot. Decided 1 Dec.

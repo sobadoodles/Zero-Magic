@@ -129,6 +129,19 @@ with connection() as db:
       actor_name TEXT NOT NULL, text TEXT NOT NULL, created_at REAL NOT NULL);
     CREATE INDEX IF NOT EXISTS card_events_project ON card_events(project_id, created_at);
     CREATE INDEX IF NOT EXISTS card_events_card ON card_events(card_id, created_at);
+    -- Personal triage (docs/specs/team-system.md): a private priority and one
+    -- focus pin per (user, board). This is never card data: other people see
+    -- the card, never its owner's ranking.
+    CREATE TABLE IF NOT EXISTS card_user_state (
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      board_id INTEGER NOT NULL REFERENCES team_boards(id),
+      card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+      priority TEXT CHECK (priority IS NULL OR priority IN ('high','normal','low')),
+      focus INTEGER NOT NULL DEFAULT 0 CHECK (focus IN (0,1)),
+      updated_at REAL NOT NULL,
+      PRIMARY KEY (user_id, card_id));
+    CREATE UNIQUE INDEX IF NOT EXISTS card_user_state_focus
+      ON card_user_state(user_id, board_id) WHERE focus=1;
     CREATE TABLE IF NOT EXISTS runner_runs (
       id TEXT PRIMARY KEY, card_id INTEGER NOT NULL, branch TEXT, base TEXT,
       head_sha TEXT, pr_url TEXT, pr_number INTEGER, session_id TEXT,

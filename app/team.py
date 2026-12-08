@@ -233,6 +233,20 @@ def assign_person(card_id: int, payload: AssignmentInput, user=Depends(require_u
     else:
         if payload.person_id not in people:
             raise HTTPException(status_code=404, detail="Person not found")
+        from app.team_boards import accessible_board_ids, record_board_id
+        with storage.transaction() as db:
+            card_board = record_board_id(db, card)
+            target = db.execute("SELECT id, is_admin FROM users WHERE person_id=?",
+                                (payload.person_id,)).fetchone()
+            if target is None:
+                # A profile-only legacy record has no board of its own; only the
+                # workspace owner may assign one. Account-backed people must be
+                # members of the card's board (404, never 403).
+                if not user["is_admin"]:
+                    raise HTTPException(status_code=404, detail="Person not found")
+            elif not target["is_admin"] and card_board not in accessible_board_ids(
+                    db, {"id": target["id"], "is_admin": False}):
+                raise HTTPException(status_code=404, detail="Person not found")
         card["assignee"] = {
             "kind": "human",
             "identifier": str(payload.person_id),
