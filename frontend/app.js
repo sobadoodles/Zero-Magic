@@ -5058,7 +5058,7 @@ $("#team-join-form").addEventListener("submit", async event => {
   try {
     const result = await api("/api/v1/team-boards/join", json("POST", {code}));
     $("#teams-dialog").close();
-    await Promise.all([loadTeams(), loadSavedTeams(), loadWorkplaceDirectory(), loadNotifications()]);
+    await Promise.all([loadTeams(), loadSavedTeams(), loadWorkplaceDirectory(), loadNotifications(), loadBoardSwitcher()]);
     renderTeam();
     notify("#message", result.message);
   } catch (error) { notify("#teams-message", error.message, true); }
@@ -5077,6 +5077,7 @@ $("#team-form").addEventListener("submit", async event => {
       state.teamEdit = null; $("#team-form").reset(); $("#cancel-team-edit").hidden = true;
       $("#team-form-heading").textContent = "Create a board";
       await loadTeams();
+      await loadBoardSwitcher();
       $("#teams-dialog").close();
       renderTeam();
       presentJoinCode(created.board, created.join_code, created.join_code_note);
@@ -5085,6 +5086,7 @@ $("#team-form").addEventListener("submit", async event => {
       state.teamEdit = null; $("#team-form").reset(); $("#cancel-team-edit").hidden = true;
       $("#team-form-heading").textContent = "Create a board";
       await loadTeams();
+      await loadBoardSwitcher();
       $("#teams-dialog").close();
       renderTeam();
       toastSuccess("Board updated.");
