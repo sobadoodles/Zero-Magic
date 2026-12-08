@@ -301,10 +301,21 @@ requires documented limitations.
   non-`Ready` card or an already-active run gets 409, and an unconfigured server
   gets 503 (`tests/test_runner_api.py::test_launch_is_admin_only` and the five
   sibling launch tests).
+  **Board-level privacy (2026-12-09):** membership now decides access to board
+  content and a persisted `board_selections` row decides what the views show.
+  Every card route resolves through `_scoped_card` (`app/cards.py`) and every
+  project fetch through `project_for(..., user)` (`app/projects.py`): a card or
+  project on a board the caller does not belong to is **404, never 403**, so ids
+  cannot be probed. `GET /cards`, `GET /projects` and the people summary/comment
+  feeds filter to `content_board_id`, and new records are stamped with the
+  selected board. Selecting a board the caller cannot join is 404. See
+  `docs/specs/board-switching.md`; locked by `tests/test_board_switching.py`
+  (cross-board 404s, home-board fallback, two-board switching, project and
+  profile-comment leakage) and `tests/browser/check_board_switching.py`.
 - **Status:** **Fixed.** Locked by
   `tests/test_persistent_workspace.py::test_private_reads`,
   `::test_private_write`, `::test_invite_once_and_owner_permissions`,
-  `::test_csrf_guards`; per-feature 403 suites in `tests/test_prds.py`,
+  `::test_csrf_guards`; `tests/test_board_switching.py`; per-feature 403 suites in `tests/test_prds.py`,
   `tests/test_projects.py`, `tests/test_knowledge.py` (incl.
    `::test_replace_respects_ownership_and_keeps_importer`),
   `tests/test_assistant_actions.py::test_other_conversation_cannot_confirm`;

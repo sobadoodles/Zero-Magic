@@ -50,10 +50,15 @@ Legend: `Cookie` means the session-cookie path; `Bearer` means `Authorization: B
 
 ### Cards & comments (`/api/v1/cards/*`)
 
-Router-level `Depends(require_user)` (`app/cards.py:15`). Every signed-in
-member may create, list, read, patch, delete cards and add comments. There is
-**no per-card privacy** (PROJECT-KNOWLEDGE.md §5 non-goal). Comment author is
-server-controlled; sending `author`/`author_id` in the payload is a 422.
+Router-level `Depends(require_user)` (`app/cards.py:17`). Every signed-in
+member may create, list, read, patch, delete cards and add comments **on boards
+they belong to**. Board membership decides access: another board's card id is
+404 on every route (read, patch, delete, dependencies, comments, stage,
+assignee) so ids cannot be probed; the persisted per-user selection decides
+which board `GET /cards` lists and which board a new card is stamped with (see
+"Team boards" below). There is still **no per-card privacy inside a board**
+(PROJECT-KNOWLEDGE.md §5 non-goal). Comment author is server-controlled;
+sending `author`/`author_id` in the payload is a 422.
 
 ### People (`/api/v1/people`)
 
@@ -62,6 +67,22 @@ server-controlled; sending `author`/`author_id` in the payload is a 422.
 | `POST /people` | ✓ | **403** | `Depends(require_admin)` (`app/team.py:47`) |
 | `PATCH /people/{id}` | ✓ | own (else 403) | `team.py:56–58`: `"Only the owner or this person can edit this profile."` |
 | `PATCH /cards/{id}/assignee` | ✓ | ✓ | Human-kind only; unknown `person_id` → 404 |
+
+### Team boards (`/api/v1/team-boards/*`)
+
+| Route | Owner | Member | Notes |
+|---|---|---|---|
+| `GET /team-boards` | ✓ (all) | own + invited | Home (default) board is listed implicitly for invited/self-serve accounts |
+| `POST /team-boards` | ✓ | ✓ | Creator becomes board owner |
+| `POST /team-boards/{id}/select` | ✓ | member only (else 404) | Persists `board_selections`; drives card/project listing and stamping |
+| `GET /team-boards/selection` | ✓ | own | The stored selection, or the default board |
+| `POST /team-boards/{id}/members` etc. | ✓ | board owner/leader | Membership admin is board-scoped |
+
+Access rule: `accessible_board_ids` = every board for the workspace owner;
+for everyone else active `board_members` rows **plus the home board** (invited
+and self-serve accounts never get a membership row for it), minus an explicit
+removal tombstone. A removal from the home board is the only way to lose it.
+Locked by `tests/test_board_switching.py`.
 
 ### Briefs (`/api/v1/prds/*`)
 
@@ -76,7 +97,7 @@ server-controlled; sending `author`/`author_id` in the payload is a 422.
 
 | Route | Owner | Member | Notes |
 |---|---|---|---|
-| `GET /projects` | ✓ | ✓ | Includes live `card_count`/`brief_count` |
+| `GET /projects` | ✓ | ✓ | Only the current board's projects; includes live `card_count`/`brief_count` |
 | `POST /projects` | ✓ | ✓ | Sets `owner_id = user.id` |
 | `PUT /projects/{id}` | ✓ | creator (else 403) | `projects.py:39–40`: `"Only the project creator or workspace owner can edit or delete it."` |
 | `POST /projects/{id}/deletion-preview` | ✓ | creator (else 403) | Same rule |
