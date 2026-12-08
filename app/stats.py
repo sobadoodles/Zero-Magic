@@ -1,6 +1,6 @@
 """Team stats for dashboards: per-stage counts, per-person load, validation queue,
-recent activity. All read-only, all scoped to the workspace (board scoping lands
-in P2-P3; this endpoint is written so it can take a board_id later)."""
+recent activity. All read-only and scoped to the caller's current board, so the
+numbers never describe a board the caller cannot see."""
 from fastapi import APIRouter, Depends
 
 from app import storage
@@ -11,10 +11,15 @@ STAGES = ["Spec", "Ready", "Building", "Checks", "Validation", "Done"]
 
 
 @router.get("")
-def workspace_stats():
-    cards = list(storage.cards.values())
+@storage.synchronized
+def workspace_stats(user=Depends(require_user)):
+    from app.team_boards import content_board_id, record_board_id
+    with storage.transaction() as db:
+        board_id = content_board_id(db, user)
+        cards = [card for card in storage.cards.values() if record_board_id(db, card) == board_id]
     people = list(storage.people.values())
     comments = list(storage.comments.values())
+    visible_card_ids = {card["id"] for card in cards}
     now = __import__("time").time()
     recent_cutoff = now - 7 * 86400
 
@@ -37,7 +42,9 @@ def workspace_stats():
             "done": sum(1 for c in assigned if c.get("stage") == "Done"),
         })
 
-    recent_comments = sum(1 for c in comments if c.get("created_at", "") >=
+    recent_comments = sum(1 for c in comments
+                          if c.get("card_id") in visible_card_ids
+                          and c.get("created_at", "") >=
                           __import__("datetime").datetime.fromtimestamp(recent_cutoff, __import__("datetime").timezone.utc).isoformat())
 
     return {

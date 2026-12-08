@@ -142,7 +142,15 @@ with connection() as db:
 def load_table(name):
     with connection() as db:
         # Table name is an internal collection constant, never request input.
-        return {row["id"]: json.loads(row["data"]) for row in db.execute(f"SELECT * FROM {name} ORDER BY id")}  # nosec B608
+        records = {}
+        for row in db.execute(f"SELECT * FROM {name} ORDER BY id"):  # nosec B608
+            data = json.loads(row["data"])
+            # The row id is the source of truth. Some historical payloads (and the
+            # provisioned runner bot) were written without it, which used to crash
+            # list_people with KeyError('id'); heal such records on load.
+            data.setdefault("id", row["id"])
+            records[row["id"]] = data
+        return records
 
 
 cards = load_table("cards")

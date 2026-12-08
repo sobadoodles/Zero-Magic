@@ -19,6 +19,7 @@ The bot is an admin account because /auth/tokens minting is cookie-admin-only in
 the point is a *separate, revocable* identity, not a broader-permission one.
 """
 import argparse
+import json
 import secrets
 import string
 import time
@@ -44,6 +45,10 @@ def main():
         person_id = db.execute(
             "INSERT INTO people(id, data) VALUES ((SELECT COALESCE(MAX(id),0)+1 FROM people), ?)",
             ('{"name":"Zero Magic Runner (bot)","skills":[]}',)).lastrowid
+        # The payload must carry its own id too: the app treats the JSON as the
+        # record and several views read person["id"] directly.
+        db.execute("UPDATE people SET data=? WHERE id=?",
+                   (json.dumps({"id": person_id, "name": "Zero Magic Runner (bot)", "skills": []}), person_id))
         user_id = db.execute(
             "INSERT INTO users(username,password_hash,person_id,is_admin,created_at) VALUES (?,?,?,1,?)",
             (username, hash_password(password), person_id, time.time())).lastrowid

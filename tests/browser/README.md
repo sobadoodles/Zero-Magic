@@ -6,12 +6,15 @@ zero-network). Files are named check_*.py so collection skips them.
 Run: start the app on the port the check expects with a throwaway DB
       (check_login_no_js_errors.py -> 8130, check_me_inline_actions.py -> 8131,
        check_nav_collapse.py -> 8133, check_team_boards_ui.py -> 8136,
-       check_card_agent_runs.py -> 8137), then
+       check_card_agent_runs.py -> 8137, check_board_switching.py -> 8138,
+       check_boot_resilience.py -> 8141), then
     .\.venv\Scripts\python.exe tests\browser\check_login_no_js_errors.py
     .\.venv\Scripts\python.exe tests\browser\check_me_inline_actions.py
     .\.venv\Scripts\python.exe tests\browser\check_nav_collapse.py
     .\.venv\Scripts\python.exe tests\browser\check_team_boards_ui.py
     .\.venv\Scripts\python.exe tests\browser\check_card_agent_runs.py
+    .\.venv\Scripts\python.exe tests\browser\check_board_switching.py
+    .\.venv\Scripts\python.exe tests\browser\check_boot_resilience.py
 
 Each check that creates its own owner ASSUMES A FRESH DATABASE — wipe the
 DB file (or change its name) before re-running. Reusing a DB leaves duplicate
@@ -19,7 +22,13 @@ cards/boards behind, and several selectors are (deliberately) strict-mode.
 
 Playwright is a dev tool only - it is NOT in requirements.txt.
 
-Status 7 Dec 2026: all five pass. Two notes from that pass:
+Status 9 Dec 2026: all seven pass. Notes:
+- `check_board_switching.py` proves the sidebar dropdown swaps the visible
+  cards (and that a single-board account gets a disabled control).
+- `check_boot_resilience.py` is the regression for the "switching boards makes
+  me log in again / HTTP 500" report: a single failing panel used to call
+  `configureAuth("login")`. The boot sequence now separates `/auth/me` from
+  panel loads, so the workspace survives a 500 and shows a warning instead.
 - The nav-collapse check caught a REAL regression, not a stale selector: the
   Phase-1 stylesheet had no `.nav-collapsed` / `#nav-open` rules at all, so the
   collapse star did nothing. Fixed in `frontend/styles.css`.

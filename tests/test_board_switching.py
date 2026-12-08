@@ -132,6 +132,36 @@ def test_projects_follow_the_current_board():
     assert {p["name"] for p in c.get("/api/v1/projects").json()} == {"Orbit project"}
 
 
+def test_stats_follow_the_current_board():
+    c = owner()
+    new_card(c, "Home one")
+    b = new_board(c)
+    select(c, b)
+    new_card(c, "Orbit one")
+    new_card(c, "Orbit two")
+    stats = c.get("/api/v1/stats").json()
+    assert stats["total_cards"] == 2
+    assert stats["by_stage"]["Spec"] == 2
+
+    assert select(c, home_id(c)).status_code == 200
+    assert c.get("/api/v1/stats").json()["total_cards"] == 1
+
+    m = member(c)
+    assert m.get("/api/v1/stats").json()["total_cards"] == 1
+
+
+def test_legacy_person_payload_without_id_is_healed():
+    """The provisioned runner bot was written without an id in its JSON payload,
+    which made /people and /stats raise KeyError('id') and bounced the whole app
+    back to the login screen. Loading must heal it from the row id."""
+    from app import storage
+    with storage.connection() as db:
+        db.execute("INSERT INTO people(id, data) VALUES (900, ?)",
+                   ('{"name":"Zero Magic Runner (bot)","skills":[]}',))
+    loaded = storage.load_table("people")
+    assert loaded[900]["id"] == 900
+
+
 def test_comments_do_not_leak_through_a_persons_profile():
     c = owner()
     b = new_board(c)

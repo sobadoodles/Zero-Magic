@@ -2306,9 +2306,20 @@ async function enterWorkspace(user) {
   $("#account-description").textContent=`${user.name} · @${user.username}${user.is_admin ? " · Workspace owner" : ""}`;
   setView("board", null); // a previous session's view never survives logout
   setBoardView("kanban");
-  await loadBoardSwitcher();
-  await loadProjects();await Promise.all([loadBoard(),loadPeople()]);
-  await Promise.all([loadDirectory(),loadSavedTeams(),loadWorkplaceDirectory(),loadNotifications()]); renderBoard();
+  // One failing panel must never bounce a signed-in user back to the login
+  // screen (a 500 used to look exactly like a lost session). Load each panel
+  // independently, keep the workspace visible, and report what failed.
+  const failed = [];
+  const settle = async (label, work) => {
+    try { await work(); } catch (error) { failed.push(`${label}: ${error.message}`); }
+  };
+  await settle("board switcher", loadBoardSwitcher);
+  await settle("projects", loadProjects);
+  await Promise.all([settle("board", loadBoard), settle("people", loadPeople)]);
+  await Promise.all([settle("directory", loadDirectory), settle("teams", loadSavedTeams),
+    settle("people directory", loadWorkplaceDirectory), settle("notifications", loadNotifications)]);
+  renderBoard();
+  if (failed.length) notify("#message", failed[0], true);
 }
 function expireSession() {
   state.selectedPRD=null;state.briefs=[];state.projects=[];state.chatProjectId=null;renderProjectOptions();renderBriefSelection();
@@ -2905,8 +2916,10 @@ async function start() {
     for(const p of people)$("#auth-profile").add(new Option(p.name,String(p.id)));
     configureAuth("setup");return;
   }
-  try{const user=await api("/api/v1/auth/me");await enterWorkspace(user);}
-  catch(error){configureAuth("login");if(!error.message.startsWith("HTTP 401"))notify("#auth-error",error.message,true);}
+  let user;
+  try{user=await api("/api/v1/auth/me");}
+  catch(error){configureAuth("login");if(!error.message.startsWith("HTTP 401"))notify("#auth-error",error.message,true);return;}
+  await enterWorkspace(user);
 }
 function projectBadge(id,interactive=false){
   const p=state.projects.find(p=>p.id===id);
