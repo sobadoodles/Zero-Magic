@@ -1,0 +1,63 @@
+# Test plan — Zero Magic (Days 7 and 41)
+
+What is tested, at which level, and where the honest gaps are. Numbers are from 7 Dec 2026:
+**455 backend tests** (zero network, ~160 s) and **5 Playwright browser checks**.
+
+## Levels
+
+| Level | What runs | Where | What it proves |
+|---|---|---|---|
+| Pure domain | `tests/test_card_state_machine.py` | `app/domain/card_state.py` | Every legal/illegal stage pair, prerequisite gating, no I/O imports in the domain layer |
+| Service + storage | `test_cards.py`, `test_projects.py`, `test_prds.py`, `test_knowledge.py`, `test_documents.py`, `test_persistent_workspace.py`, `test_team_boards.py` | `app/*` against a throwaway SQLite DB | CRUD, validation (422), stage refusals (409), ownership (403/404), SQLite persistence and FK-safe resets |
+| AuthN/AuthZ | `test_api_tokens.py`, `test_register.py`, `test_persistent_workspace.py` | `app/auth.py` | Cookie and Bearer paths, cookie-admin-only mint/revoke, CSRF guards, role matrix |
+| AI write law | `test_assistant_actions.py`, `test_agent_actions.py` | `app/assistant.py` | No board write without an account-bound, expiring preview → approval → idempotent receipt; injection sweeps |
+| Model budget | `test_model_rate_limits.py` | `app/model_limit.py` | Budget charged before the provider call, shared across paid routes, free 4xx |
+| Agent runner | `test_runner.py`, `test_worker.py`, `test_runner_api.py` | `app/runner.py`, `app/worker.py`, `app/runner_api.py` | Orchestration with fakes: no real git/opencode/GitHub. Turn cap, budget/timeout stops, park-on-failure, no re-pick, active-run guard, token scrubbing, inline sandbox policy + `--standalone`, launch authorization (202/403/404/409/503), retry path |
+| End-to-end (browser) | `tests/browser/check_*.py` (5 checks, real Chromium) | the real frontend | Login without JS errors, Me inline reply, nav collapse (+RTL), Team boards create/edit/members/join-code, Agent runs panel + Run button state |
+| Live (manual, scripted) | throwaway cards on the real board + real GitHub | `app/worker.py`, `POST /runner/launch` | Ready → PR → Checks, resume on a human reply, planted-instruction refusal, deny-list A/B with a local canary |
+
+## Rules the suite must keep
+
+- **Zero network in pytest.** Model calls are mocked; `tests/conftest.py` selects a throwaway DB
+  before any app import. Browser checks live outside collection on purpose (`check_*.py`).
+- **Fixtures must not depend on the developer's `.env`.** (Learned 7 Dec: `RUNNER_AGENT_USER_ID`
+  pointed at a bot that did not exist in the test DB and turned launch tests into 503s.)
+- **Respect, never bypass, the security middleware** in tests (Origin/CSRF/content-type).
+- Any new AI-writable operation adds a preview/receipt test, not just a happy-path test.
+
+## Coverage map for the funnel
+
+Spec → Ready: covered by card create/edit/validation tests and the spec docs.
+Ready → Building → Checks: covered by the runner fakes **and** by live runs with real PRs.
+Checks → Validation → Done: **manual** — there is no reviewer agent and no validation screen yet
+(deliberately deferred); the stage machine and the human merge on GitHub are the control.
+Conversation loop: covered by a fake-based resume test and a live resume; UI-triggered resume is
+covered by `test_runner_api.py` launch/resume authorization tests.
+
+## Known gaps (filed, not hidden)
+
+1. **No reviewer agent / per-criterion review / reviewer evals** — deferred by the owner on 7 Dec.
+2. **No generated-client type test** for the frontend contract beyond the CI cache-buster guard
+   and the new OpenAPI drift check (see `docs/frontend-api-guide.md`).
+3. **Browser checks are scripts, not CI** — they need a server per port and a fresh DB; wiring
+   them into CI is possible but not done.
+4. **No deployment test** beyond the CI Docker image build; Compose-over-HTTPS is unverified
+   because no Docker host or public server is available.
+5. **Persian RTL** is partial: the dir toggle exists and the nav-collapse check covers RTL layout,
+   but BUG-4 (name normalisation) and BUG-5 (Vazirmatn/font + full sweep) are open.
+6. Remaining small bugs: BUG-2 (card max_length), BUG-9/10 (invisible-char passwords/briefs),
+   BUG-11 (per-skill cap), BUG-12 (expired preview stuck pending) — listed in `docs/backlog.md`.
+
+## Bug reports (Day 7 asks for three; these are real, with the fix that proved them)
+
+- **BUG-A — Infinite retry loop:** a failed agent run left the card Ready, so the worker re-picked
+  it every poll and burned quota. Fixed by parking in Building (`641e5cc`), with
+  `test_failed_card_is_parked_and_not_repicked`.
+- **BUG-B — Sandbox policy silently inert:** `opencode run` delegated to a background service that
+  never saw `OPENCODE_CONFIG_CONTENT`; a planted `curl` reached the canary. Fixed with
+  `--standalone` (`21d64ab`), with an A/B experiment and a regression test.
+- **BUG-C — Retry was impossible:** `Building → Ready` was illegal in the stage machine, so the
+  documented "move it back to Ready" could never happen. Found by the first UI click; fixed in
+  `65ad34c` with an end-to-end retry test.
+- **BUG-D — Nav collapse did nothing:** the Phase-1 stylesheet dropped `.nav-collapsed` /
+  `#nav-open` rules. Caught by `check_nav_collapse.py`, fixed in `aca8178`.
