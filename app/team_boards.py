@@ -116,22 +116,137 @@ def create_board_row(db, name, owner_id, description=""):
     return board_id, code
 
 
+def default_board_id(db):
+    """The original workspace board, or None before the first user exists."""
+    row = db.execute("SELECT id FROM team_boards ORDER BY id LIMIT 1").fetchone()
+    return row["id"] if row else None
+
+
+def was_removed_from_a_board(db, user_id):
+    """Removal tombstone: `remove_member` deletes the row and audits
+    `board.remove_member` with the user id as subject. An account removed from
+    its last board must not fall back to the default board's data."""
+    return db.execute(
+        "SELECT 1 FROM audit_log WHERE action='board.remove_member' AND subject=? LIMIT 1",
+        (str(user_id),)).fetchone() is not None
+
+
+def accessible_board_ids(db, user):
+    """P2: the boards a caller may read and write.
+
+    - Workspace owner (is_admin) sees every board.
+    - Otherwise, active `board_members` rows plus the **home (default) board**:
+      invited and self-serve accounts never get a membership row for it, so
+      without this they would lose their own board the moment they join another
+      one. Explicit removal from the home board is the only way to lose it.
+    - An account removed from every board sees nothing.
+    """
+    if user["is_admin"]:
+        return {row["id"] for row in db.execute("SELECT id FROM team_boards")}
+    rows = db.execute("SELECT board_id FROM board_members WHERE user_id=? AND status='active'",
+                      (user["id"],)).fetchall()
+    mine = {row["board_id"] for row in rows}
+    first = default_board_id(db)
+    if first is not None and not _removed_from(db, user["id"], first):
+        mine.add(first)
+    return mine
+
+
+def _removed_from(db, user_id, board_id):
+    """Removal tombstone for one specific board (audit_log subject is the user id)."""
+    return db.execute(
+        "SELECT 1 FROM audit_log WHERE action='board.remove_member' AND subject=? AND board_id=? LIMIT 1",
+        (str(user_id), board_id)).fetchone() is not None
+
+
+def ensure_board_access(db, board_id, user):
+    """404, never 403, for a board the caller cannot see (no id probing)."""
+    if board_id is None or int(board_id) not in accessible_board_ids(db, user):
+        raise HTTPException(404, "Team board not found.")
+    return int(board_id)
+
+
+def ensure_record_access(db, record, user, label="Record"):
+    """Every scoped read/write funnels through here. The workspace owner is
+    exempt; everyone else must hold an active membership in the record's
+    board. Legacy records without `board_id` belong to the default board."""
+    if user["is_admin"]:
+        return
+    board_id = record.get("board_id")
+    if board_id is None:
+        board_id = default_board_id(db)
+    if board_id is None or int(board_id) not in accessible_board_ids(db, user):
+        raise HTTPException(404, f"{label} not found.")
+
+
+def manages_board(db, board_id, user):
+    """Owner, workspace owner, or a board leader. Used by the Leader powers
+    (join decisions, member/leader role changes). The board owner role itself
+    is protected at the call site."""
+    row = db.execute(
+        "SELECT b.id, b.name, b.owner_user_id, m.role AS member_role, m.status AS member_status "
+        "FROM team_boards b LEFT JOIN board_members m ON m.board_id=b.id AND m.user_id=? "
+        "WHERE b.id=?", (user["id"], board_id)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Team board not found.")
+    if user["is_admin"]:
+        return dict(row)
+    if row["member_status"] != "active":
+        raise HTTPException(404, "Team board not found.")
+    if row["member_role"] not in ("owner", "leader"):
+        raise HTTPException(403, "Only the board owner or a leader can do this.")
+    return dict(row)
+
+
+def _ensure_selection_table(db):
+    # Created lazily too: TestClient does not always fire startup events, so the
+    # startup migration alone cannot be relied on in tests.
+    db.execute("CREATE TABLE IF NOT EXISTS board_selections ("
+               "user_id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL, at REAL NOT NULL)")
+
+
+def selected_board_id(db, user):
+    """The caller's explicitly chosen board, or None when unset/no longer accessible."""
+    _ensure_selection_table(db)
+    row = db.execute("SELECT board_id FROM board_selections WHERE user_id=?", (user["id"],)).fetchone()
+    if row and int(row["board_id"]) in accessible_board_ids(db, user):
+        return int(row["board_id"])
+    return None
+
+
+def content_board_id(db, user):
+    """The board the caller is working in: their selection if still accessible, else
+    board_for_write's fallback. Read views filter to this; membership still decides access."""
+    return selected_board_id(db, user) or board_for_write(user)
+
+
+def record_board_id(db, record):
+    """Legacy records predate tenancy and belong to the default board."""
+    return record.get("board_id") or default_board_id(db)
+
+
 def board_for_write(user):
-    """P2 foundation: which board a write is stamped to. Until the UI can
-    switch boards, this is the caller's first active membership, or the
-    default board — created on demand so single-board installs (and every
-    test that never opened /team-boards) keep working unchanged.
+    """Which board a write is stamped to: the caller's explicit selection while it is
+    still accessible, then the first active membership, then the default board for an
+    account that has never been removed from one. A removed account with no memberships
+    cannot write anywhere.
     Nesting storage.transaction() inside a route transaction is safe: the
     same connection is reused (see app/storage.py)."""
     with storage.transaction() as db:
         ensure_default_board(db)
+        chosen = selected_board_id(db, user)
+        if chosen is not None:
+            return chosen
         mine = db.execute(
             "SELECT b.id FROM team_boards b JOIN board_members m ON m.board_id=b.id "
             "WHERE m.user_id=? AND m.status='active' ORDER BY b.id LIMIT 1",
             (user["id"],)).fetchone()
         if mine:
             return mine["id"]
-        return db.execute("SELECT id FROM team_boards ORDER BY id LIMIT 1").fetchone()["id"]
+        first = default_board_id(db)
+        if first is None or (not user["is_admin"] and was_removed_from_a_board(db, user["id"])):
+            raise HTTPException(403, "You are not a member of any team board.")
+        return first
 
 
 def migrate_stamp_records():
@@ -139,6 +254,8 @@ def migrate_stamp_records():
     databases created before it existed — idempotent ALTER), default board for
     pre-tenancy databases, and board_id stamped on every scoped record."""
     with storage.transaction() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS board_selections ("
+                   "user_id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL, at REAL NOT NULL)")
         columns = [row["name"] for row in db.execute("PRAGMA table_info(team_boards)")]
         if columns and "description" not in columns:
             # SQLite ADD COLUMN with a constant default is instant and safe;
@@ -220,6 +337,21 @@ def list_boards(user=Depends(require_user)):
             "FROM team_boards b JOIN board_members m ON m.board_id=b.id WHERE m.user_id=? "
             "ORDER BY b.created_at, b.id",
             (user["id"],)).fetchall()
+        # Invited/self-serve accounts have no membership ROW for the home board,
+        # but they may still use it (see accessible_board_ids) - so it must show
+        # up in the switcher too, as a plain member.
+        present = {row["id"] for row in rows}
+        home = default_board_id(db)
+        if home is not None and home not in present and home in accessible_board_ids(db, user):
+            extra = db.execute(
+                "SELECT b.id, b.name, b.description, b.owner_user_id, 'member' AS role, 'active' AS status, "
+                "(SELECT count(*) FROM board_members a WHERE a.board_id=b.id AND a.status='active') AS member_count, "
+                "(SELECT count(*) FROM board_members a WHERE a.board_id=b.id AND a.status='pending') AS pending_count, "
+                "(SELECT count(*) FROM board_invites i WHERE i.board_id=b.id AND i.status='pending') AS pending_invite_count, "
+                "(SELECT count(*) FROM cards c WHERE json_extract(c.data,'$.board_id')=b.id) AS card_count "
+                "FROM team_boards b WHERE b.id=?", (home,)).fetchone()
+            if extra is not None:
+                rows = [extra] + list(rows)
         cards = list(storage.cards.values())
         views = []
         for row in rows:
@@ -301,6 +433,26 @@ def join_board(payload: JoinInput, user=Depends(require_user)):
         audit(db, user["id"], "board.join", row["id"], user["id"])
         return {"board": board_view({**dict(row), "role": "member", "status": "active"}, user),
                 "message": "Joined the board."}
+
+
+@router.get("/selection")
+def current_selection(user=Depends(require_user)):
+    """The board the caller is currently working in (drives the sidebar switcher)."""
+    with storage.transaction() as db:
+        return {"board_id": content_board_id(db, user)}
+
+
+@router.post("/{board_id}/select")
+def select_board(board_id: int, user=Depends(require_user)):
+    """Switch the caller's working board. 404 (not 403) for a board they cannot see."""
+    with storage.transaction() as db:
+        ensure_board_access(db, board_id, user)
+        _ensure_selection_table(db)
+        db.execute(
+            "INSERT INTO board_selections(user_id,board_id,at) VALUES (?,?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET board_id=excluded.board_id, at=excluded.at",
+            (user["id"], board_id, time.time()))
+    return {"board_id": board_id}
 
 
 @router.get("/{board_id}/members")

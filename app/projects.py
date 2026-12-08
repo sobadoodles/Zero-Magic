@@ -67,8 +67,15 @@ def validate_project(project_id):
         raise HTTPException(404,'Project not found. Refresh and select an existing project.')
 
 
-def project_for(ident):
-    validate_project(str(ident));return storage.projects[str(ident)]
+def project_for(ident, user=None):
+    """Fetch a project; with ``user`` also enforce board membership (404, not 403)."""
+    validate_project(str(ident))
+    project = storage.projects[str(ident)]
+    if user is not None:
+        from app.team_boards import ensure_record_access
+        with storage.transaction() as db:
+            ensure_record_access(db, project, user, "Project")
+    return project
 
 
 def can_manage(project,user):
@@ -112,8 +119,13 @@ def summary(project):
 
 @router.get('')
 @storage.synchronized
-def list_projects():
-    return [summary(p) for p in sorted(storage.projects.values(),key=lambda p:p['name'].casefold())]
+def list_projects(user=Depends(require_user)):
+    """Only the caller's current board's projects, matching the visible cards."""
+    from app.team_boards import content_board_id, record_board_id
+    with storage.transaction() as db:
+        board_id = content_board_id(db, user)
+        return [summary(p) for p in sorted(storage.projects.values(), key=lambda p: p['name'].casefold())
+                if record_board_id(db, p) == board_id]
 
 @router.post('',status_code=201)
 @storage.synchronized
@@ -129,7 +141,7 @@ def create_project(payload:ProjectInput,user=Depends(require_user)):
 @router.put('/{project_id}')
 @storage.synchronized
 def edit_project(project_id:UUID,payload:ProjectInput,user=Depends(require_user)):
-    project=project_for(project_id);can_manage(project,user);check_input(payload,project['id'])
+    project=project_for(project_id,user);can_manage(project,user);check_input(payload,project['id'])
     project.update(payload.model_dump());project['updated_at']=datetime.now(timezone.utc).isoformat()
     return summary(project)
 
@@ -165,7 +177,7 @@ def purge_proposals(card_ids,brief_ids,project_id,keep=None):
 @router.post('/{project_id}/deletion-preview')
 @storage.synchronized
 def preview_deletion(project_id:UUID,user=Depends(require_user)):
-    ident=str(project_id);project=project_for(ident);can_manage(project,user)
+    ident=str(project_id);project=project_for(ident,user);can_manage(project,user)
     snap=deletion_snapshot(ident);now=time.time()
     for key,p in list(storage.proposals.items()):
         if p['expires']<now:del storage.proposals[key]
@@ -190,7 +202,7 @@ def confirm_deletion(token:UUID,payload:DeleteApproval,user=Depends(require_user
     if record['status']=='confirmed':return record['result']
     if record['status']!='pending':raise HTTPException(409,'This deletion preview is no longer pending.')
     if record['expires']<time.time():raise HTTPException(410,'Deletion preview expired. Review a fresh preview.')
-    ident=record['data']['project_id'];can_manage(project_for(ident),user)
+    ident=record['data']['project_id'];can_manage(project_for(ident,user),user)
     snap=deletion_snapshot(ident)
     if digest(snap)!=record['baseline']:raise HTTPException(409,'This project changed. Review a fresh deletion preview.')
     ids={c['id'] for c in snap['cards']};docs={d['id'] for d in snap['briefs']}
@@ -234,7 +246,7 @@ def ask_project(project_id:UUID, payload:ProjectAskInput, user=Depends(require_u
     grounded answer contract from knowledge.perform_ask, scoped to this project's
     ready documents plus workspace-wide ones. Unknown project -> 404; provider failure
     -> 503; never a guess. Charged to the caller's per-minute model budget."""
-    ident = project_for(str(project_id))['id']
+    ident = project_for(str(project_id),user)['id']
     reserve_model_call(user["id"], "projects/ask")
     from app import knowledge
     return {'question':payload.question, 'project':{'id':ident,'name':storage.projects[ident]['name']},
@@ -246,7 +258,7 @@ def project_activity(project_id:UUID, limit:int=Query(default=60, ge=1, le=200),
     """Append-only activity stream for one project: created / moved /
     commented / assigned / unassigned, newest first. History begins the day
     card_events shipped — earlier work is honestly absent, not reconstructed."""
-    ident = project_for(str(project_id))['id']
+    ident = project_for(str(project_id),user)['id']
     with storage.lock, storage.connection() as db:
         rows = db.execute(
             "SELECT id, card_id, kind, actor_user_id, actor_name, text, created_at FROM card_events "

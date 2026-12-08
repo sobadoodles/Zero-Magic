@@ -491,8 +491,8 @@ def board_writeback(card_id: int, pr_url: str, summary: str, cost: float, agent_
 
     comment = _pr_comment(card_id, pr_url, summary, cost)
     with storage.transaction():
-        cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.BUILDING))
-        cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.CHECKS))
+        cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.BUILDING), user=agent_user)
+        cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.CHECKS), user=agent_user)
         cards.add_comment(card_id, CommentCreate(text=comment), user=agent_user)
 
 
@@ -555,7 +555,7 @@ class LocalBoard(BoardClient):
         with storage.transaction():
             card = storage.cards.get(card_id)
             if card and card.get("stage") == "Ready":
-                cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.BUILDING))
+                cards.change_card_stage(card_id, CardStageUpdate(stage=CardStage.BUILDING), user=self.agent_user)
             cards.add_comment(card_id, CommentCreate(text=_fail_comment(card_id, reason)),
                               user=self.agent_user)
 

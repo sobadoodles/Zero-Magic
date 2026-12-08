@@ -31,6 +31,17 @@ def _stage_of(card_id):
     card = storage.cards.get(card_id)
     return card["stage"] if card else None
 
+
+def _scoped_card(card_id: int, user) -> dict:
+    """Board-scoped fetch: another board's card is 404 (never 403, no id probing)."""
+    from app.team_boards import ensure_record_access
+    card = storage.cards.get(card_id)
+    if card is None:
+        raise HTTPException(status_code=404, detail="Card not found")
+    with storage.transaction() as db:
+        ensure_record_access(db, card, user, "Card")
+    return card
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 @storage.synchronized
 def create_card(payload: CardCreate, user=Depends(require_user)):
@@ -58,34 +69,32 @@ def create_card(payload: CardCreate, user=Depends(require_user)):
 
 @router.get("")
 @storage.synchronized
-def list_cards():
-    return [
-        {**card, "comment_count": sum(
-            comment["card_id"] == card["id"]
-            for comment in storage.comments.values()
-        )}
-        for card in storage.cards.values()
-    ]
+def list_cards(user=Depends(require_user)):
+    """Only the caller's current board. Membership decides access (see _scoped_card);
+    the persisted selection decides which board's cards are listed."""
+    from app.team_boards import content_board_id, record_board_id
+    with storage.transaction() as db:
+        board_id = content_board_id(db, user)
+        return [
+            {**card, "comment_count": sum(
+                comment["card_id"] == card["id"]
+                for comment in storage.comments.values()
+            )}
+            for card in storage.cards.values()
+            if record_board_id(db, card) == board_id
+        ]
 
 
 @router.get("/{card_id}")
 @storage.synchronized
-def get_card(card_id: int):
-    card = storage.cards.get(card_id)
-
-    if card is None:
-        raise HTTPException(status_code=404, detail="Card not found")
-
-    return card
+def get_card(card_id: int, user=Depends(require_user)):
+    return _scoped_card(card_id, user)
 
 
 @router.patch("/{card_id}")
 @storage.synchronized
-def update_card(card_id: int, payload: CardUpdate):
-    card = storage.cards.get(card_id)
-
-    if card is None:
-        raise HTTPException(status_code=404, detail="Card not found")
+def update_card(card_id: int, payload: CardUpdate, user=Depends(require_user)):
+    card = _scoped_card(card_id, user)
 
     updates = payload.model_dump(exclude_unset=True)
     if "project_id" in updates:
@@ -101,9 +110,8 @@ def update_card(card_id: int, payload: CardUpdate):
 
 @router.delete("/{card_id}", status_code=status.HTTP_204_NO_CONTENT)
 @storage.synchronized
-def delete_card(card_id: int):
-    if card_id not in storage.cards:
-        raise HTTPException(status_code=404, detail="Card not found")
+def delete_card(card_id: int, user=Depends(require_user)):
+    _scoped_card(card_id, user)
 
     # Remove this card from other cards' prerequisite lists.
     # Keep the other cards and their remaining prerequisites.
@@ -134,7 +142,7 @@ def delete_card(card_id: int):
 
 @router.patch("/{card_id}/dependencies")
 @storage.synchronized
-def update_dependencies(card_id: int, payload: DependenciesUpdate):
+def update_dependencies(card_id: int, payload: DependenciesUpdate, user=Depends(require_user)):
     """Set the prerequisite list for one card.
 
     Dependencies are normally created by a PRD breakdown, but the board's
@@ -143,9 +151,7 @@ def update_dependencies(card_id: int, payload: DependenciesUpdate):
     refused before the record changes, so the funnel can never be deadlocked by
     a bad edge.
     """
-    card = storage.cards.get(card_id)
-    if card is None:
-        raise HTTPException(status_code=404, detail="Card not found")
+    card = _scoped_card(card_id, user)
 
     ids = list(dict.fromkeys(payload.depends_on))
     if len(ids) != len(payload.depends_on):
@@ -185,11 +191,7 @@ def update_dependencies(card_id: int, payload: DependenciesUpdate):
 )
 @storage.synchronized
 def add_comment(card_id: int, payload: CommentCreate, user=Depends(require_user)):
-    if card_id not in storage.cards:
-        raise HTTPException(
-            status_code=404,
-            detail="Card not found",
-        )
+    _scoped_card(card_id, user)
 
     comment_id = next(storage.comment_ids)
 
@@ -217,12 +219,8 @@ def add_comment(card_id: int, payload: CommentCreate, user=Depends(require_user)
     response_model=list[CommentRead],
 )
 @storage.synchronized
-def list_comments(card_id: int):
-    if card_id not in storage.cards:
-        raise HTTPException(
-            status_code=404,
-            detail="Card not found",
-        )
+def list_comments(card_id: int, user=Depends(require_user)):
+    _scoped_card(card_id, user)
 
     return [
         comment
@@ -233,10 +231,7 @@ def list_comments(card_id: int):
 @router.patch("/{card_id}/stage")
 @storage.synchronized
 def change_card_stage(card_id: int, payload: CardStageUpdate, user=Depends(require_user)):
-    card = storage.cards.get(card_id)
-
-    if card is None:
-        raise HTTPException(status_code=404, detail="Card not found")
+    card = _scoped_card(card_id, user)
 
     requested_stage = payload.stage.value
     refusal = transition_error(card, requested_stage, stage_of=_stage_of)

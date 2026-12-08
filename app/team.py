@@ -159,16 +159,28 @@ def update_person(person_id: int, payload: PersonInput, user=Depends(require_use
         return person_view(db, person)
 
 
+def _accessible_card_ids(db, user):
+    """Cards on boards the caller may see; comments and per-person summaries are
+    filtered to these so another board's content cannot leak through a profile."""
+    from app.team_boards import accessible_board_ids, record_board_id
+    allowed = accessible_board_ids(db, user)
+    return {cid for cid, card in storage.cards.items() if record_board_id(db, card) in allowed}
+
+
 @router.get("/people/{person_id}/summary")
 @storage.synchronized
-def person_summary(person_id: int):
+def person_summary(person_id: int, user=Depends(require_user)):
     """Privacy-safe work summary for one person: completed work labels plus
     open/done card counts. Deliberately excludes completion timestamps, cycle
     times and late rates so member accounts never see performance telemetry."""
     if person_id not in people:
         raise HTTPException(404, "Person not found")
+    with storage.transaction() as db:
+        visible = _accessible_card_ids(db, user)
     open_cards = done_cards = 0
-    for card in storage.cards.values():
+    for card_id, card in storage.cards.items():
+        if card_id not in visible:
+            continue
         assignee = card.get("assignee") or {}
         if str(assignee.get("identifier")) != str(person_id):
             continue
@@ -182,17 +194,20 @@ def person_summary(person_id: int):
 
 @router.get("/people/{person_id}/comments")
 @storage.synchronized
-def person_comments(person_id: int, limit: int = Query(default=20, ge=1, le=50)):
+def person_comments(person_id: int, limit: int = Query(default=20, ge=1, le=50), user=Depends(require_user)):
     """Recent comments written by this person, newest first — the activity
-    feed for profile pages. Workspace-visible like the cards themselves
-    (this board has no per-card privacy); text is truncated to 200 chars
-    because the full thread always lives on the card. Orphans (comment on a
-    since-deleted card) are skipped."""
+    feed for profile pages. Restricted to boards the caller belongs to;
+    text is truncated to 200 chars because the full thread always lives on the
+    card. Orphans (comment on a since-deleted card) are skipped."""
     if person_id not in people:
         raise HTTPException(404, "Person not found")
+    with storage.transaction() as db:
+        visible = _accessible_card_ids(db, user)
     items = []
     for comment in storage.comments.values():
         if comment.get("author_id") != person_id:
+            continue
+        if comment["card_id"] not in visible:
             continue
         card = storage.cards.get(comment["card_id"])
         if card is None:
@@ -207,9 +222,8 @@ def person_comments(person_id: int, limit: int = Query(default=20, ge=1, le=50))
 @router.patch("/cards/{card_id}/assignee")
 @storage.synchronized
 def assign_person(card_id: int, payload: AssignmentInput, user=Depends(require_user)):
-    card = storage.cards.get(card_id)
-    if card is None:
-        raise HTTPException(status_code=404, detail="Card not found")
+    from app.cards import _scoped_card
+    card = _scoped_card(card_id, user)
 
     from app.activities import record, actor_of
     if payload.person_id is None:

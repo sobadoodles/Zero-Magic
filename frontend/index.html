@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Zero Magic — Board</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2026-12-07-04">
+  <link rel="stylesheet" href="/static/styles.css?v=2026-12-09-01">
   <script defer src="/static/vendor/marked.umd.js"></script>
   <script defer src="/static/vendor/purify.min.js"></script>
-  <script defer src="/static/app.js?v=2026-12-07-04"></script>
+  <script defer src="/static/app.js?v=2026-12-09-01"></script>
 </head>
 <body>
 <section id="auth-screen" class="auth-screen" aria-labelledby="auth-heading" hidden>
@@ -54,6 +54,7 @@
   <aside class="side-nav">
     <div class="brand"><button type="button" class="brand-mark" id="nav-collapse" aria-label="Collapse navigation" aria-expanded="true">✦</button><span class="brand-name">Zero Magic</span></div>
     <p class="nav-heading">Workspace</p>
+    <label class="board-switch" for="board-switcher"><span class="sr-only">Current board</span><select id="board-switcher" aria-label="Switch board"></select></label>
     <div class="nav-views">
       <button type="button" class="nav-view" data-view="board" aria-current="page">Board</button>
       <button type="button" class="nav-view" data-view="me">Me</button>

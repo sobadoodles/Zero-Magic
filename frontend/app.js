@@ -2273,6 +2273,32 @@ $("#chat-form").addEventListener("submit",event=>{
     input.value="";
   });
 });
+async function loadBoardSwitcher() {
+  /* The board you work in, not just the boards you manage: switching POSTs the
+     selection and reloads so every view re-derives from the new board. */
+  const select = $("#board-switcher");
+  if (!select) return;
+  try {
+    const [boards, selection] = await Promise.all([
+      api("/api/v1/team-boards"), api("/api/v1/team-boards/selection")]);
+    const mine = boards.boards || [];
+    select.replaceChildren(...mine.map(b => {
+      const option = document.createElement("option");
+      option.value = String(b.id); option.textContent = b.name;
+      return option;
+    }));
+    if (selection.board_id != null) select.value = String(selection.board_id);
+    select.disabled = mine.length <= 1;
+    select.onchange = async () => {
+      select.disabled = true;
+      try {
+        await api(`/api/v1/team-boards/${select.value}/select`, json("POST", {}));
+        location.reload();
+      } catch (error) { toastError(error.message); select.disabled = false; }
+    };
+  } catch (error) { /* optional chrome: the board itself still works without it */ }
+}
+
 async function enterWorkspace(user) {
   state.user=user;$("#auth-screen").hidden=true;$("#workspace").hidden=false;
   const selfNow=personById(user.person_id);
@@ -2280,6 +2306,7 @@ async function enterWorkspace(user) {
   $("#account-description").textContent=`${user.name} · @${user.username}${user.is_admin ? " · Workspace owner" : ""}`;
   setView("board", null); // a previous session's view never survives logout
   setBoardView("kanban");
+  await loadBoardSwitcher();
   await loadProjects();await Promise.all([loadBoard(),loadPeople()]);
   await Promise.all([loadDirectory(),loadSavedTeams(),loadWorkplaceDirectory(),loadNotifications()]); renderBoard();
 }
