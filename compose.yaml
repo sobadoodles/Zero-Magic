@@ -1,0 +1,41 @@
+# Zero Magic — local deployment bring-up.
+#   docker compose up -d --build      ->  board at http://127.0.0.1:8000
+#   docker compose down               ->  keeps the data volume
+#   docker compose down -v            ->  DELETES the data volume
+#
+# Prototype is localhost-bound (ports bound to 127.0.0.1). To expose publicly, add a
+# reverse proxy (Nginx/Caddy + Certbot) in front, then set COOKIE_SECURE=1 and
+# ALLOWED_HOSTS=<domain> in .env and turn /docs off — see docs/specs/worker-and-deployment.md.
+
+services:
+  web:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"        # localhost only; put a TLS proxy in front for public use
+    env_file: .env                     # GROQ_API_KEY, MODELS, GITHUB_* — never baked into the image
+    volumes:
+      - zm-data:/app/data              # SQLite + WAL persist across restarts
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # The poll worker: same image, different command. It is a pure HTTP client of web
+  # (agent Bearer token) and does NOT mount the data volume.
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    environment:
+      RUNNER_API_URL: "http://web:8000"     # reach the API over the compose network
+    env_file: .env                            # RUNNER_AGENT_TOKEN, GITHUB_TOKEN, MODELS, …
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  zm-data:
