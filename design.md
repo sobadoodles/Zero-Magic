@@ -258,6 +258,12 @@ stays right-to-left. System labels keep the document direction.
   pairs. `.project-label` pill with `--project-bg/-ink`. `.role-pill`,
   `.skill-chip`, `.workload-pill`, `.team-count` (tabular), `.attention-pill`
   (Butter — human must act, never brand).
+- **Personal triage** — private per-account state, never card data. The board
+  card carries a compact `.triage-priority` chip (High = coral pair, Normal =
+  slate pair, Low = sky pair) and an 18px `.triage-focus-mark` star; the
+  owner's Me card rows add `.triage-controls` (a 44px `.triage-pin` toggle and
+  a `.triage-select`). `.triage-focus-pill` mirrors the star in row meta. No
+  new colour tokens: the pairs above are the existing pastel family.
 - **Feedback** `.feedback` — `--brand-soft` block with 3px inline-start brand
   border; `.feedback.error` swaps to coral ink/border (`role="alert"`).
 

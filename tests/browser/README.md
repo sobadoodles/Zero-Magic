@@ -7,13 +7,14 @@ Run: start the app on the port the check expects with a throwaway DB
       (check_login_no_js_errors.py -> 8130, check_me_inline_actions.py -> 8131,
        check_nav_collapse.py -> 8133, check_team_boards_ui.py -> 8136,
        check_card_agent_runs.py -> 8137, check_board_switching.py -> 8138,
-       check_boot_resilience.py -> 8141), then
+       check_triage.py -> 8139, check_boot_resilience.py -> 8141), then
     .\.venv\Scripts\python.exe tests\browser\check_login_no_js_errors.py
     .\.venv\Scripts\python.exe tests\browser\check_me_inline_actions.py
     .\.venv\Scripts\python.exe tests\browser\check_nav_collapse.py
     .\.venv\Scripts\python.exe tests\browser\check_team_boards_ui.py
     .\.venv\Scripts\python.exe tests\browser\check_card_agent_runs.py
     .\.venv\Scripts\python.exe tests\browser\check_board_switching.py
+    .\.venv\Scripts\python.exe tests\browser\check_triage.py
     .\.venv\Scripts\python.exe tests\browser\check_boot_resilience.py
 
 Each check that creates its own owner ASSUMES A FRESH DATABASE — wipe the
@@ -22,7 +23,7 @@ cards/boards behind, and several selectors are (deliberately) strict-mode.
 
 Playwright is a dev tool only - it is NOT in requirements.txt.
 
-Status 9 Dec 2026: all seven pass. Notes:
+Status 9 Dec 2026: all eight pass. Notes:
 - `check_board_switching.py` proves the sidebar dropdown swaps the visible
   cards (and that a single-board account gets a disabled control).
 - `check_boot_resilience.py` is the regression for the "switching boards makes

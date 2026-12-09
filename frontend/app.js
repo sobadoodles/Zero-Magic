@@ -890,7 +890,12 @@ function renderBoard() {
       const top = node("div","task-top");
       const label = projectBadge(card.project_id, true);
       label.addEventListener("click", async event => { event.stopPropagation(); try { await openCard(card.id, label); $("#card-project").focus(); } catch (e) { toastError(e.message); } });
-      top.append(label, node("span","task-spacer"));
+      const triage = triageOf(card);
+      const priority = triagePriorityChip(triage.priority);
+      top.append(label);
+      if (priority) top.append(priority);
+      if (triage.focus) top.append(triageFocusMark());
+      top.append(node("span","task-spacer"));
       const blockers = (card.depends_on || []).filter(dep => (state.cards.find(c => c.id === dep)?.stage) !== "Done");
       if (blockers.length) {
         const lock = button("🔒 " + blockers.length + (blockers.length === 1 ? " blocker" : " blockers"), "lock-pill");
@@ -3349,7 +3354,64 @@ function deadlineCard(card) {
   el.addEventListener("click", () => openCard(card.id, el).catch(error => toastError(error.message)));
   return el;
 }
-function cardRow(card, list) {
+const TRIAGE_PRIORITIES = ["high", "normal", "low"];
+const TRIAGE_PRIORITY_LABEL = {high:"High", normal:"Normal", low:"Low"};
+function triageOf(card) {
+  return state.triage[String(card.id)] || {priority:null, focus:false};
+}
+function triagePriorityChip(priority) {
+  if (!priority) return null;
+  const chip = node("span", `priority-chip priority-${priority} triage-priority`, TRIAGE_PRIORITY_LABEL[priority] || priority);
+  chip.title = `Your priority: ${TRIAGE_PRIORITY_LABEL[priority] || priority}`;
+  return chip;
+}
+function triageFocusMark() {
+  const mark = node("span", "triage-focus-mark", "★");
+  mark.title = "Your focus for today";
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", "Your focus for today");
+  return mark;
+}
+async function saveTriage(card, patch, control) {
+  control.disabled = true;
+  try {
+    await api(`/api/v1/cards/${card.id}/user-state`, json("PATCH", patch));
+    await loadTriage();
+    toastSuccess(patch.focus === true ? "Pinned for today."
+      : patch.focus === false ? "Focus cleared." : "Priority updated.");
+    await renderMe();
+  } catch (error) {
+    control.disabled = false;
+    toastError(error.message);
+  }
+}
+function triageControls(card) {
+  const triage = triageOf(card);
+  const wrap = node("span","triage-controls");
+  const pin = button(triage.focus ? "★ Pinned" : "☆ Pin",
+    "mini-action triage-pin" + (triage.focus ? " is-pinned" : ""));
+  pin.title = triage.focus ? "Clear today's focus on this card" : "Pin this card as today's focus";
+  pin.setAttribute("aria-pressed", String(!!triage.focus));
+  pin.setAttribute("aria-label", triage.focus ? `Unpin ${card.title}` : `Pin ${card.title} as today's focus`);
+  pin.addEventListener("click", () => saveTriage(card, {focus: !triage.focus}, pin));
+  const select = document.createElement("select");
+  select.className = "triage-select";
+  select.setAttribute("aria-label", `Priority for ${card.title}`);
+  select.append(new Option("No priority",""), new Option("High","high"),
+    new Option("Normal","normal"), new Option("Low","low"));
+  select.value = triage.priority || "";
+  select.addEventListener("change", () => saveTriage(card, {priority: select.value || null}, select));
+  wrap.append(pin, select);
+  return wrap;
+}
+function triageSort(a, b) {
+  const left = triageOf(a), right = triageOf(b);
+  return (Number(!!right.focus) - Number(!!left.focus))
+    || (left.priority ? TRIAGE_PRIORITIES.indexOf(left.priority) : 3)
+      - (right.priority ? TRIAGE_PRIORITIES.indexOf(right.priority) : 3)
+    || STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage);
+}
+function cardRow(card, list, personal = false) {
   const row = node("div","card-row");
   row.append(stageRing(card));
   const main = button("", "card-row-main");
@@ -3359,9 +3421,20 @@ function cardRow(card, list) {
   if (card.project_id) meta.append(projectBadge(card.project_id));
   const due = duePillNode(card); if (due) meta.append(due);
   meta.append(stageBadge(card.stage));
+  if (personal) {
+    const triage = triageOf(card);
+    const priority = triagePriorityChip(triage.priority);
+    if (priority) meta.append(priority);
+    if (triage.focus) {
+      const focus = node("span","triage-focus-pill","★ Focus");
+      focus.title = "Your focus for today";
+      meta.append(focus);
+    }
+  }
   main.append(meta);
   main.addEventListener("click", () => openCard(card.id, main).catch(error => toastError(error.message)));
   const actions = node("span","card-row-actions");
+  if (personal) actions.append(triageControls(card));
   const next = (MOVES[card.stage] || [])[0];
   if (next) {
     const move = button(`Move to ${next}`, "mini-action primary-action");
@@ -3671,7 +3744,7 @@ async function renderMe() {
       cards.append(bentoEmpty("Nothing is assigned right now."));
     } else {
       const list = node("div","card-list");
-      for (const c of openCards.slice(0, 5)) cardRow(c, list);
+      for (const c of openCards.slice(0, 5)) cardRow(c, list, isSelf);
       cards.append(list);
       if (openCards.length > 5) {
         const more = button(`View all ${openCards.length} cards →`, "bento-more");
@@ -3722,8 +3795,11 @@ async function renderMe() {
       return card;
     }
     const list = node("div","card-list");
-    const ordered = [...mine].sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage));
-    for (const c of ordered) cardRow(c, list);
+    // Personal triage is a ranking, not decoration: the pinned card comes
+    // first, then High/Normal/Low, and stage order breaks ties.
+    const ordered = isSelf ? [...mine].sort(triageSort)
+      : [...mine].sort((a, b) => STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage));
+    for (const c of ordered) cardRow(c, list, isSelf);
     card.append(list);
     return card;
   }

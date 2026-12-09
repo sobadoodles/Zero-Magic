@@ -68,7 +68,7 @@ the deliverable, with the deviation named where it costs rubric points.
 | 38 | Ready → PR with no human involved | ✅ | Proven live repeatedly; also from the site's **Run agent** button |
 | 39 | A passing test per guardrail | 🟡 | Most rows have tests; two are honestly open (host shell authority, supply-chain installs) — see `docs/specs/runner-isolation.md` |
 | 40 | Human comment → revised PR | ✅ | Live-verified: same session, second commit on the same PR. **UI reply→resume still needs the worker running** |
-| 41 | Whole-funnel test plan + gaps + bugs filed | ✅ | `docs/test-plan.md` (499 backend tests, 7 browser checks, 2 of them now in CI) and the filed bug reports |
+| 41 | Whole-funnel test plan + gaps + bugs filed | ✅ | `docs/test-plan.md` (507 backend tests, 8 browser checks, 2 of them now in CI) and the filed bug reports |
 | 42 | CI status + per-criterion review on each Checks card | ⬜ | **Reviewer agent not built.** Cards show the run/PR, not CI status or a review |
 | 43 | Reviewer eval report + one-page validation policy | ⬜ | Not started |
 | 44 | Dogfood a feature through the funnel, human-passed on a validation screen | ⬜ | **No validation screen** (Checks → Validation is a manual stage move today) |

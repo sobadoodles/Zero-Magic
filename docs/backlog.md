@@ -5,7 +5,7 @@
 questions you must be able to answer cold at the end of the day (defense prep,
 rubric: Explainability 20 pts). If something moves, it moves here first.
 
-Last update: 9 Dec 2026, reviewer round 2 (P0 security, P1 input, P2 backend).
+Last update: 9 Dec 2026, triage UI shipped (pin + priority on Me, read-only marks on the board).
 
 ---
 
@@ -78,7 +78,10 @@ Last update: 9 Dec 2026, reviewer round 2 (P0 security, P1 input, P2 backend).
       cross-board references 404, Leader join decisions + member↔leader role
       changes, and `card_user_state` with `PATCH /cards/{id}/user-state`.
       Locked by `tests/test_board_switching.py` and
-      `tests/test_leader_and_triage.py`. The Leader/triage UI stays in phases 3-4.*
+      `tests/test_leader_and_triage.py`.
+      Leader/triage UI: leaders manage joins + roles from the roster
+      (`a9ebba7`); triage pin + priority shipped on the Me rows with
+      read-only marks on board cards (`check_triage.py`, 9 Dec).*
 - [x] **Project log** — shipped this batch: card_events stream (created/moved/
       commented/assigned/unassigned), GET /projects/{id}/activity, "Log"
       button per project row, dialog verified by screenshot. Decided 1 Dec.
