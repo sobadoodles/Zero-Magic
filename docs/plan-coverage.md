@@ -22,7 +22,7 @@ the deliverable, with the deviation named where it costs rubric points.
 | 7 | Test plan + three bug reports | 🟡 | BUG-1…12 in `docs/backlog.md`; **no standalone test-plan doc** (shared with Day 41) |
 | 8 | Two written reviews + committed checklist | 🟡 | `docs/specs/review-checklist.md`; written PR reviews still thin |
 | 9 | Cards API: `/docs`, 422, 409, reviewed PR | ✅ | `app/cards.py`, `app/domain/card_state.py`; PR #1 is open, not merged |
-| 10 | Green suite, comments + assignment test-first | ✅ | 455 backend tests, zero network |
+| 10 | Green suite, comments + assignment test-first | ✅ | 507 backend tests, zero network |
 | 11 | One-page "how an LLM works" + token/cost table | 🟡 | Cost data is tracked per run; the explainer page is not its own doc |
 | 12 | Two-model fallback script + comparison + similarity ranking | ✅ | `scripts/try_model.py`, `MODELS` fallback in `app/llm.py`, `scripts/search_semantic.py` |
 | 13 | <150-line agent that explains a failing test | 🟡 | `app/assistant.py` is far bigger; no minimal teaching agent |
@@ -80,8 +80,8 @@ the deliverable, with the deviation named where it costs rubric points.
 |---|---|---|
 | Agent runner & guardrails | 25 | **Strong.** Card→PR live, isolation ADR, scoped bot token, caps, clean failure states, in-app trigger. Residual: container-per-run |
 | Architecture & type safety | 20 | **Good except type safety.** ADRs + the pure state machine are real; the three-tier split is decided but **not built** (routers call storage); the *generated TypeScript client* is missing and the frontend is JS by decision |
-| QA, review & evals | 20 | **Weakest block.** 455 tests + green CI + day-19 evals, but **no reviewer agent, no per-criterion review, no reviewer evals, no test-plan doc** |
-| Explainability & defense | 20 | **Good material.** Live funnel demo works end to end; the defense script and line-by-line notes are unwritten |
+| QA, review & evals | 20 | **Weakest block.** 507 tests + green CI + day-19 evals + `docs/test-plan.md`, but **no reviewer agent, no per-criterion review, no reviewer evals** |
+| Explainability & defense | 20 | **Good material.** Live funnel demo works end to end; `docs/defense.md` is refreshed with the demo script, cold questions and honest gaps |
 | Git discipline, security & deployment | 15 | **Half.** Readable history, branch per card, OWASP review with no open high-severity findings. **Missing: protected `master` (one settings click) and Compose-over-HTTPS deployment** |
 
 ## The shortest path to the remaining points
@@ -93,7 +93,7 @@ the deliverable, with the deviation named where it costs rubric points.
 2. **Deployment (Days 31–34).** Build the images on a Docker machine, `compose up` behind
    Nginx/Caddy + Certbot, add the deployment diagram.
 3. **Branch protection on `master`** — makes Day 35's "required green check" true.
-4. **Written artifacts (Days 7/41, 11, 15, 43).** Test plan, LLM explainer, breakdown eval
-   report, validation policy — cheap, and they are exactly what a defense asks for.
+4. **Remaining written artifacts (Days 11, 15).** The one-page LLM explainer and the
+   breakdown eval report; the test plan, validation policy and defense pack now exist.
 5. **Generated TypeScript client (Day 29).** Optional given the JS frontend decision; if
    skipped, say so explicitly and show the CI contract guard instead.

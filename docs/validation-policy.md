@@ -8,10 +8,11 @@ the validation policy as it actually is today, so no layer is mistaken for anoth
 | Layer | Blocks or advises | What it catches | What it cannot catch |
 |---|---|---|---|
 | Pydantic schemas + domain state machine | **Blocks** (422/409) | Bad payloads, illegal stage moves, unfinished prerequisites | A wrong-but-well-formed change |
-| Backend test suite (455 tests, zero network) | **Blocks in CI** | Regressions in behaviour, auth, the preview/approval law, runner orchestration | Anything no test describes |
+| Backend test suite (507 tests, zero network) | **Blocks in CI** | Regressions in behaviour, auth, the preview/approval law, runner orchestration, input validation, agent assignment | Anything no test describes |
 | CI security scans (bandit, pip-audit, gitleaks) | **Blocks** (pip-audit advisory until triaged) | Dangerous patterns, known CVEs, committed secrets | Novel vulnerabilities, logic bugs |
-| Frontend contract guard + 5 browser checks | **Blocks** (cache-buster) / manual evidence | Stale-asset mixing, broken UI wiring | Visual regressions nobody asserted |
-| Runner guardrails (caps, deny-list, isolation) | **Blocks the run** | Runaway spend, network shells, agent pushes, `.env` reads | Interpreter-based egress, host shell authority — see `docs/specs/runner-isolation.md` |
+| Frontend contract guard + 7 browser checks (2 in CI) | **Blocks** (cache-buster + the 2 CI checks) / manual evidence | Stale-asset mixing, login/boot regressions, broken UI wiring | Visual regressions nobody asserted |
+| Runner guardrails (caps, deny-list, isolation, non-admin agent identity, own-assignment claim) | **Blocks the run** | Runaway spend, network shells, agent pushes, `.env` reads, agent self-validation, claiming someone else's card | Interpreter-based egress, host shell authority — see `docs/specs/runner-isolation.md` |
+| Structured security log (`app/observability.py`) | **Advises** (no alerting) | Login failures/rate limits, token revokes, agent stage refusals | Collection, alerting, retention — deployment follow-on |
 | Agent self-report (run log, PR body) | **Advises only** | What the agent thinks it did, including refused injections | Anything the agent got wrong or omitted |
 | **Human review on the PR and in Validation** | **Decides** | Scope, correctness, design fit, "can I explain this line?" | — |
 

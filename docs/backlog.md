@@ -40,6 +40,7 @@ Last update: 9 Dec 2026, reviewer round 2 (P0 security, P1 input, P2 backend).
 | N-4 cards cannot be assigned to an agent | Fixed | assignment stored as `kind: "agent"` (`app/team.py`); the poll worker claims only its own assigned cards and fails closed without an identity (`app/runner.py::assigned_agent_id`); `tests/test_agent_assignment.py` |
 | A09 security/application logging | Fixed (prototype scope) | structured JSON events in `app/observability.py`; login failure/rate-limit, token revoke, agent-stage refusal; `tests/test_logging.py` |
 | browser checks not in CI | Fixed (2 of 7) | CI matrix runs login-JS and boot-resilience checks against their own fresh DB/port |
+| defense/validation docs stale | Fixed | `docs/defense.md` refreshed (507 tests, 7 checks/2 in CI, 5 jobs, P0–P2 story, cold questions, honest gaps); `docs/validation-policy.md` counts and agent-identity/logging rows updated |
 | N-6 garbled PR text | Fixed (unproven in a live PR) | agent env now forces `PYTHONIOENCODING=utf-8` / `PYTHONUTF8=1` (`app/runner.py::agent_env`), locked by `tests/test_runner.py`. Root cause is the Windows legacy code page; verify on the next live run. |
 | plan-coverage overclaims (three-tier ✅) | Fixed | row 23 is 🟡 "decided, not built" |
 
