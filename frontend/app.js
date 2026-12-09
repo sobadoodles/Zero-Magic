@@ -3,7 +3,7 @@ const $ = selector => document.querySelector(selector);
 const STAGES = ["Spec", "Ready", "Building", "Checks", "Validation", "Done"];
 const MOVES = {Spec:["Ready"], Ready:["Building"], Building:["Checks"], Checks:["Validation","Building"], Validation:["Done","Building"], Done:[]};
 let dragCard = null; // {id, stage} of the card currently being dragged; read by column dragover to decide a legal highlight.
-const state = {boardView:"kanban", visibleCount:0, deadlineFilter:"", collapsed:{}, calendar:null, directory:{}, selectedCard:null, prereqOpen:false, projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, chatId:crypto.randomUUID(), proposal:null, proposalSelection:{selected:[],edits:{}}, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false, knowledgeReview:null, projectSkills:null, teams:[], teamEdit:null, teamDirectory:{view:"people", layout:"grid", teamFilter:null, query:""}, peopleBoard:null, skillsEditor:null, savedTeams:[], workplace:[], notifications:{items:[], total:0}, squadEdit:null, inviteBoard:null, inviteSelection:{users:new Set(), teams:new Set()}, meTabs:{}, reg:{step:1, skills:[], avatar:"", username:"", available:null}};
+const state = {boardView:"kanban", visibleCount:0, deadlineFilter:"", collapsed:{}, calendar:null, directory:{}, selectedCard:null, prereqOpen:false, projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, chatId:crypto.randomUUID(), proposal:null, proposalSelection:{selected:[],edits:{}}, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false, knowledgeReview:null, projectSkills:null, teams:[], teamEdit:null, teamDirectory:{view:"people", layout:"grid", teamFilter:null, query:""}, peopleBoard:null, skillsEditor:null, savedTeams:[], workplace:[], notifications:{items:[], total:0}, triage:{}, squadEdit:null, inviteBoard:null, inviteSelection:{users:new Set(), teams:new Set()}, meTabs:{}, reg:{step:1, skills:[], avatar:"", username:"", available:null}};
 
 /* Colour theme — a persisted UI preference (auto | light | dark). "auto" follows
    the OS via CSS prefers-color-scheme; light/dark force [data-theme] on <html>.
@@ -242,9 +242,17 @@ async function moveCardStage(id, stage) {
     toastError(error.message);
   }
 }
+async function loadTriage() {
+  // Private to this account; an empty map is correct before any triage rows exist.
+  try {
+    const data = await api("/api/v1/cards/user-state");
+    state.triage = {};
+    for (const item of data.items || []) state.triage[String(item.card_id)] = item;
+  } catch (error) { state.triage = {}; }
+}
 async function loadBoard() {
   const version = ++state.loadVersion;
-  const cards = await api("/api/v1/cards");
+  const [cards] = await Promise.all([api("/api/v1/cards"), loadTriage()]);
   if (version !== state.loadVersion) return;
   state.cards = cards; renderBoard();
 }

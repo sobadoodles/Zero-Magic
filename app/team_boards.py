@@ -461,8 +461,11 @@ def list_members(board_id: int, user=Depends(require_user)):
         board = membership(db, board_id, user)
         is_owner = board["owner_user_id"] == user["id"]
         caller_role = board["role"]
-        can_manage = is_owner or user["is_admin"]
-        can_add = can_manage or caller_role == "leader"
+        # Phase 2: leaders manage joins and member<->leader roles, so the roster
+        # reports can_manage to them too. Removal, rotation and board editing
+        # stay owner-only (those routes check is_owner directly).
+        can_manage = is_owner or user["is_admin"] or caller_role == "leader"
+        can_add = can_manage
         rows = db.execute(
             "SELECT m.user_id, m.role, m.status, m.requested_at, m.decided_at, "
             "u.username, u.person_id, u.is_admin FROM board_members m "
