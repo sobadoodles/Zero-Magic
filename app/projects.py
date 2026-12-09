@@ -178,7 +178,7 @@ def _refuse_foreign_cards(snapshot, user):
     The project owner may delete their own project, but a card created by another
     member is theirs: move it out first, or ask a board leader.
     """
-    from app.cards import can_destroy_card
+    from app.services.card_access import can_destroy_card
     blocked = [c['id'] for c in snapshot['cards'] if not can_destroy_card(c, user)]
     if blocked:
         raise HTTPException(

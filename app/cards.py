@@ -52,33 +52,6 @@ def _scoped_card(card_id: int, user) -> dict:
         ensure_record_access(db, card, user, "Card")
     return card
 
-
-def can_destroy_card(card: dict, user: dict) -> bool:
-    """Who may delete or reassign a card: its creator, a board leader, or a
-    workspace owner. Everyone on the board keeps edit/move/comment (the
-    10 Dec decision on BUG-1/8) - only the destructive actions are gated.
-
-    Legacy cards have no ``created_by``; they are owner/leader-managed only.
-    """
-    if user.get("is_admin"):
-        return True
-    if card.get("created_by") is not None and str(card["created_by"]) == str(user["id"]):
-        return True
-    from app.team_boards import record_board_id
-    with storage.transaction() as db:
-        row = db.execute(
-            "SELECT role FROM board_members WHERE board_id=? AND user_id=? AND status='active'",
-            (record_board_id(db, card), user["id"])).fetchone()
-    return bool(row and row["role"] == "leader")
-
-
-def require_card_privilege(card: dict, user: dict, verb: str) -> None:
-    if can_destroy_card(card, user):
-        return
-    raise HTTPException(
-        status_code=403,
-        detail=f"Only the card's creator, a board leader or a workspace owner can {verb} this card.")
-
 @router.post("", status_code=status.HTTP_201_CREATED)
 @storage.synchronized
 def create_card(payload: CardCreate, user=Depends(require_user)):
@@ -203,8 +176,13 @@ def update_card(card_id: int, payload: CardUpdate, user=Depends(require_user)):
 @router.delete("/{card_id}", status_code=status.HTTP_204_NO_CONTENT)
 @storage.synchronized
 def delete_card(card_id: int, user=Depends(require_user)):
+    from app.domain.errors import Forbidden
+    from app.services.card_access import require_card_privilege
     card = _scoped_card(card_id, user)
-    require_card_privilege(card, user, "delete")
+    try:
+        require_card_privilege(card, user, "delete")
+    except Forbidden as error:
+        raise HTTPException(status_code=error.status, detail=error.message) from None
 
     # Remove this card from other cards' prerequisite lists.
     # Keep the other cards and their remaining prerequisites.

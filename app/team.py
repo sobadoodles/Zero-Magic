@@ -227,12 +227,17 @@ def person_comments(person_id: int, limit: int = Query(default=20, ge=1, le=50),
 @router.patch("/cards/{card_id}/assignee")
 @storage.synchronized
 def assign_person(card_id: int, payload: AssignmentInput, user=Depends(require_user)):
-    from app.cards import _scoped_card, require_card_privilege
+    from app.cards import _scoped_card
+    from app.domain.errors import Forbidden
+    from app.services.card_access import require_card_privilege
     card = _scoped_card(card_id, user)
     # Reassignment is destructive (it takes work from someone): creator,
     # board leader or workspace owner only. Comments and stage moves stay
     # board-wide.
-    require_card_privilege(card, user, "reassign")
+    try:
+        require_card_privilege(card, user, "reassign")
+    except Forbidden as error:
+        raise HTTPException(status_code=error.status, detail=error.message) from None
 
     from app.activities import record, actor_of
     if payload.person_id is None:
