@@ -1,21 +1,21 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Zero Magic — Board</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2026-12-10-01">
+  <title>Zero Magic â€” Board</title>
+  <link rel="stylesheet" href="/static/styles.css?v=2026-12-10-02">
   <script defer src="/static/vendor/marked.umd.js"></script>
   <script defer src="/static/vendor/purify.min.js"></script>
-  <script defer src="/static/app.js?v=2026-12-10-01"></script>
+  <script defer src="/static/app.js?v=2026-12-10-02"></script>
 </head>
 <body>
 <section id="auth-screen" class="auth-screen" aria-labelledby="auth-heading" hidden>
   <div class="auth-corner">
     <div class="theme-toggle" role="group" aria-label="Colour theme"><button type="button" data-theme-pref="light" aria-pressed="false">Light</button><button type="button" data-theme-pref="dark" aria-pressed="false">Dark</button><button type="button" data-theme-pref="auto" aria-pressed="true">Auto</button></div>
-    <div class="dir-toggle" role="group" aria-label="Direction"><button type="button" data-dir="ltr" aria-pressed="true">LTR</button><button type="button" data-dir="rtl" aria-pressed="false">فارسی</button></div>
+    <div class="dir-toggle" role="group" aria-label="Direction"><button type="button" data-dir="ltr" aria-pressed="true">LTR</button><button type="button" data-dir="rtl" aria-pressed="false">ظپط§ط±ط³غŒ</button></div>
   </div>
-  <div class="auth-brand"><p class="eyebrow">Zero Magic · Your workspace</p><h1>Good work starts<br>with <em>your people.</em></h1><p class="muted">One shared board. A clear plan.<br>A place for every conversation.</p></div>
+  <div class="auth-brand"><p class="eyebrow">Zero Magic آ· Your workspace</p><h1>Good work starts<br>with <em>your people.</em></h1><p class="muted">One shared board. A clear plan.<br>A place for every conversation.</p></div>
   <div class="auth-card">
     <div class="auth-seg" role="group" aria-label="Account" id="auth-seg" hidden><button type="button" id="seg-login" aria-pressed="true">Sign in</button><button type="button" id="seg-register" aria-pressed="false">Create account</button></div>
     <div class="auth-pane" id="auth-signin"><p class="eyebrow" id="auth-eyebrow">Welcome back</p><h2 id="auth-heading">Sign in.</h2><p class="muted small" id="auth-description">Your cards and conversations are waiting.</p>
@@ -23,7 +23,7 @@
     <p class="muted small" id="auth-help">Need an account? Ask the workspace owner for an invitation.</p>
     </div>
     <div class="auth-pane" id="auth-register" hidden>
-      <header><p class="eyebrow" id="reg-progress">Step 1 of 2 · Account</p><h2>Create your account.</h2></header>
+      <header><p class="eyebrow" id="reg-progress">Step 1 of 2 آ· Account</p><h2>Create your account.</h2></header>
       <div class="reg-steps"><span class="reg-step is-active" data-step="1"></span><span class="reg-step" data-step="2"></span></div>
       <form id="register-form" class="stepper" novalidate>
         <span class="stepper-rail" id="reg-rail" aria-hidden="true"></span>
@@ -38,10 +38,10 @@
             <div class="form-actions"><button type="button" id="reg-back-to-login" class="button-quiet">Sign in instead</button><button type="button" id="reg-next" class="button-primary">Continue</button></div>
           </div>
           <div class="reg-pane" data-pane="2" hidden>
-            <label>Avatar</label><div class="reg-identity"><span class="reg-avatar" id="reg-avatar" aria-hidden="true">?</span><div><p class="muted small">Initials plus one pastel colour — Zero Magic never stores photo uploads.</p><div class="color-row" id="reg-colors"></div></div></div>
+            <label>Avatar</label><div class="reg-identity"><span class="reg-avatar" id="reg-avatar" aria-hidden="true">?</span><div><p class="muted small">Initials plus one pastel colour â€” Zero Magic never stores photo uploads.</p><div class="color-row" id="reg-colors"></div></div></div>
             <label for="reg-skill-input">Skills</label><div class="tag-input" id="reg-tag-input"><input id="reg-skill-input" maxlength="40" placeholder="Type a skill, press Enter or comma"></div><div class="suggest" id="reg-suggest"></div>
             <label for="reg-responsibility">What do you usually work on?</label><textarea id="reg-responsibility" rows="2" maxlength="2000" placeholder="A short line teammates can see, e.g. Backend and storage."></textarea>
-            <details class="auth-join"><summary>Have a board join code? Paste it here</summary><label for="reg-joincode" class="sr-only">Team board join code</label><input id="reg-joincode" maxlength="60" placeholder="XXXX-XXXX-…" autocomplete="off"><p class="muted small">You’ll join that board immediately and appear in the workplace directory.</p></details>
+            <details class="auth-join"><summary>Have a board join code? Paste it here</summary><label for="reg-joincode" class="sr-only">Team board join code</label><input id="reg-joincode" maxlength="60" placeholder="XXXX-XXXX-â€¦" autocomplete="off"><p class="muted small">Youâ€™ll join that board immediately and appear in the workplace directory.</p></details>
             <div class="form-actions"><button type="button" id="reg-back" class="button-quiet">Back</button><button type="submit" id="reg-submit" class="button-primary">Create account</button></div>
           </div>
         </div>
@@ -52,7 +52,7 @@
 </section>
 <div class="workspace" id="workspace" hidden>
   <aside class="side-nav">
-    <div class="brand"><button type="button" class="brand-mark" id="nav-collapse" aria-label="Collapse navigation" aria-expanded="true">✦</button><span class="brand-name">Zero Magic</span></div>
+    <div class="brand"><button type="button" class="brand-mark" id="nav-collapse" aria-label="Collapse navigation" aria-expanded="true">âœ¦</button><span class="brand-name">Zero Magic</span></div>
     <p class="nav-heading">Workspace</p>
     <label class="board-switch" for="board-switcher"><span class="sr-only">Current board</span><select id="board-switcher" aria-label="Switch board"></select></label>
     <div class="nav-views">
@@ -62,7 +62,7 @@
     </div>
     <p class="nav-heading">Tools</p>
     <div class="nav-tools">
-      <button id="assistant-open" class="nav-item">✧ Plan with AI</button>
+      <button id="assistant-open" class="nav-item">âœ§ Plan with AI</button>
       <button id="projects-open" class="nav-item">Projects</button>
       <button id="knowledge-open" class="nav-item">Documents</button>
       <button id="team-open" class="nav-item">People <span id="people-count">0</span></button>
@@ -72,11 +72,11 @@
     <div class="nav-foot">
       <button id="account-open" class="account-button" aria-label="Your account"></button>
       <div class="theme-toggle" role="group" aria-label="Colour theme"><button type="button" data-theme-pref="light" aria-pressed="false">Light</button><button type="button" data-theme-pref="dark" aria-pressed="false">Dark</button><button type="button" data-theme-pref="auto" aria-pressed="true">Auto</button></div>
-      <div class="dir-toggle" role="group" aria-label="Direction"><button type="button" data-dir="ltr" aria-pressed="true">LTR</button><button type="button" data-dir="rtl" aria-pressed="false">فارسی</button></div>
+      <div class="dir-toggle" role="group" aria-label="Direction"><button type="button" data-dir="ltr" aria-pressed="true">LTR</button><button type="button" data-dir="rtl" aria-pressed="false">ظپط§ط±ط³غŒ</button></div>
     </div>
   </aside>
   <div class="app-main">
-  <button type="button" id="nav-open" class="brand-mark nav-open" aria-label="Open navigation" hidden>✦</button>
+  <button type="button" id="nav-open" class="brand-mark nav-open" aria-label="Open navigation" hidden>âœ¦</button>
   <main>
     <p id="message" class="feedback" role="status" aria-live="polite"></p>
     <div id="view-board">
@@ -87,7 +87,7 @@
           <button type="button" data-board-view="kanban" aria-pressed="true">Kanban</button>
           <button type="button" data-board-view="calendar" aria-pressed="false">Calendar</button>
         </div>
-        <button id="refresh" class="icon-button board-refresh" aria-label="Refresh board" title="Refresh board">↻</button>
+        <button id="refresh" class="icon-button board-refresh" aria-label="Refresh board" title="Refresh board">â†»</button>
         <button id="new-card" class="button-primary">+ Add card</button>
       </div>
     </div>
@@ -99,24 +99,24 @@
       <label class="sr-only" for="deadline-filter">Filter by deadline</label>
       <select id="deadline-filter" class="sr-only"><option value="">All dates</option><option value="overdue">Overdue</option><option value="soon">Due in 48h</option><option value="week">This week</option><option value="none">No deadline</option></select>
       <div class="filter-pill" data-filter="project">
-        <button type="button" class="filter-pill-btn" id="project-pill" aria-haspopup="listbox" aria-expanded="false" aria-controls="project-menu"><span class="filter-dot project-none" id="project-pill-dot" aria-hidden="true"></span><span id="project-pill-label">All projects</span><span class="chev" aria-hidden="true">▾</span></button>
+        <button type="button" class="filter-pill-btn" id="project-pill" aria-haspopup="listbox" aria-expanded="false" aria-controls="project-menu"><span class="filter-dot project-none" id="project-pill-dot" aria-hidden="true"></span><span id="project-pill-label">All projects</span><span class="chev" aria-hidden="true">â–¾</span></button>
         <div class="filter-menu" id="project-menu" role="listbox" aria-label="Filter by project" hidden></div>
       </div>
       <div class="filter-pill" data-filter="person">
-        <button type="button" class="filter-pill-btn" id="person-pill" aria-haspopup="listbox" aria-expanded="false" aria-controls="person-menu"><span class="filter-avatar" id="person-pill-avatar" aria-hidden="true"></span><span id="person-pill-label">Everyone</span><span class="chev" aria-hidden="true">▾</span></button>
+        <button type="button" class="filter-pill-btn" id="person-pill" aria-haspopup="listbox" aria-expanded="false" aria-controls="person-menu"><span class="filter-avatar" id="person-pill-avatar" aria-hidden="true"></span><span id="person-pill-label">Everyone</span><span class="chev" aria-hidden="true">â–¾</span></button>
         <div class="filter-menu" id="person-menu" role="listbox" aria-label="Filter by assignee" hidden></div>
       </div>
       <div class="filter-pill" data-filter="deadline">
-        <button type="button" class="filter-pill-btn" id="deadline-pill" aria-haspopup="listbox" aria-expanded="false" aria-controls="deadline-menu"><span class="filter-cal" aria-hidden="true">◷</span><span id="deadline-pill-label">All dates</span><span class="chev" aria-hidden="true">▾</span></button>
+        <button type="button" class="filter-pill-btn" id="deadline-pill" aria-haspopup="listbox" aria-expanded="false" aria-controls="deadline-menu"><span class="filter-cal" aria-hidden="true">â—·</span><span id="deadline-pill-label">All dates</span><span class="chev" aria-hidden="true">â–¾</span></button>
         <div class="filter-menu" id="deadline-menu" role="listbox" aria-label="Filter by deadline" hidden></div>
       </div>
     </div>
-    <div class="board-shell" id="board-kanban"><div class="board-toolbar"><span class="live-dot" aria-hidden="true"></span><span>Development funnel</span><span id="board-total">Loading…</span></div><div class="board-viewport"><div class="board-scroll" role="region" tabindex="0" aria-label="Task board. Scroll horizontally for all stages."><div id="board" class="board-columns"></div></div></div></div>
+    <div class="board-shell" id="board-kanban"><div class="board-toolbar"><span class="live-dot" aria-hidden="true"></span><span>Development funnel</span><span id="board-total">Loadingâ€¦</span></div><div class="board-viewport"><div class="board-scroll" role="region" tabindex="0" aria-label="Task board. Scroll horizontally for all stages."><div id="board" class="board-columns"></div></div></div></div>
     <div class="board-shell calendar-shell" id="board-calendar" hidden>
       <div class="calendar-head">
         <div class="calendar-nav">
-          <button type="button" id="cal-prev" class="icon-button" aria-label="Previous month">‹</button>
-          <button type="button" id="cal-next" class="icon-button" aria-label="Next month">›</button>
+          <button type="button" id="cal-prev" class="icon-button" aria-label="Previous month">â€¹</button>
+          <button type="button" id="cal-next" class="icon-button" aria-label="Next month">â€؛</button>
           <button type="button" id="cal-today" class="button-quiet">Today</button>
         </div>
         <div class="calendar-pick">
@@ -129,7 +129,7 @@
       <div class="calendar-weekdays" id="calendar-weekdays" aria-hidden="true"></div>
       <div class="calendar-grid" id="calendar-grid" role="grid" aria-label="Card deadlines by date"></div>
     </div>
-    <p class="workspace-note">Saved locally in SQLite · Cards, people, and discussions stay after a restart.</p>
+    <p class="workspace-note">Saved locally in SQLite آ· Cards, people, and discussions stay after a restart.</p>
     </div>
     <section id="view-me" hidden aria-label="Personal workspace"><div id="me-content" class="me-workspace"></div></section>
     <section id="view-team" hidden aria-label="Team workspace"><div id="team-content" class="team-workspace"></div></section>
@@ -138,17 +138,17 @@
 </div>
 
 <dialog id="create-dialog" aria-labelledby="create-heading">
-  <header class="dialog-header"><div><p class="eyebrow">Start with intent</p><h2 id="create-heading">A new card.</h2></div><button class="icon-button" data-close aria-label="Close new card">×</button></header>
-  <form id="card-form"><label for="create-project">Project</label><select id="create-project" name="project_id"><option value="">Ungrouped</option></select><label for="card-title">Title</label><input id="card-title" name="title" placeholder="What needs to be built?" required maxlength="500"><label for="card-goal">Goal</label><textarea id="card-goal" name="goal" rows="3" placeholder="What should this achieve?" required></textarea><label for="create-due">Deadline <span class="muted small">— optional</span></label><input id="create-due" name="due_date" type="date"><p class="muted small">Starts in Spec. Add details and an assignee after creating it.</p><p class="feedback" role="status"></p><div class="form-actions"><button type="button" data-close>Cancel</button><button class="button-primary" type="submit">Create card</button></div></form>
+  <header class="dialog-header"><div><p class="eyebrow">Start with intent</p><h2 id="create-heading">A new card.</h2></div><button class="icon-button" data-close aria-label="Close new card">أ—</button></header>
+  <form id="card-form"><label for="create-project">Project</label><select id="create-project" name="project_id"><option value="">Ungrouped</option></select><label for="card-title">Title</label><input id="card-title" name="title" placeholder="What needs to be built?" required maxlength="500"><label for="card-goal">Goal</label><textarea id="card-goal" name="goal" rows="3" placeholder="What should this achieve?" required></textarea><label for="create-due">Deadline <span class="muted small">â€” optional</span></label><input id="create-due" name="due_date" type="date"><p class="muted small">Starts in Spec. Add details and an assignee after creating it.</p><p class="feedback" role="status"></p><div class="form-actions"><button type="button" data-close>Cancel</button><button class="button-primary" type="submit">Create card</button></div></form>
 </dialog>
 
 <dialog id="card-drawer" class="card-sheet" aria-labelledby="detail-heading">
   <div class="drawer-top">
     <div class="drawer-top-meta">
-      <span id="card-reference" class="card-id-pill">#—</span>
+      <span id="card-reference" class="card-id-pill">#â€”</span>
       <span id="card-lineage" class="lineage-badge" hidden></span>
     </div>
-    <button class="icon-button" data-close aria-label="Close card">×</button>
+    <button class="icon-button" data-close aria-label="Close card">أ—</button>
   </div>
   <p id="detail-message" class="feedback" role="status" aria-live="polite"></p>
   <div class="drawer-grid">
@@ -158,13 +158,13 @@
       <section class="drawer-section" id="card-runs-section" hidden>
         <div class="drawer-section-head">
           <h3 class="drawer-section-title">Agent runs</h3>
-          <button type="button" id="run-agent-btn" class="button-quiet" title="Build this Ready card into a pull request">▶ Run agent</button>
+          <button type="button" id="run-agent-btn" class="button-quiet" title="Build this Ready card into a pull request">â–¶ Run agent</button>
           <span id="runs-live" class="muted small"></span>
         </div>
         <div id="card-runs-list" class="runs-list"></div>
       </section>
       <section class="drawer-section" id="detail-passages-section" hidden>
-        <h3 class="drawer-section-title">From the brief · source passages</h3>
+        <h3 class="drawer-section-title">From the brief آ· source passages</h3>
         <div id="detail-passages" class="passage-list"></div>
       </section>
       <section class="drawer-section" id="detail-prereqs-section">
@@ -174,7 +174,7 @@
         </div>
         <div id="prereq-picker" class="prereq-picker" hidden>
           <label class="sr-only" for="prereq-search">Search cards</label>
-          <input id="prereq-search" placeholder="Search by #id or title…" autocomplete="off">
+          <input id="prereq-search" placeholder="Search by #id or titleâ€¦" autocomplete="off">
           <div id="prereq-results" class="prereq-results" role="listbox" aria-label="Cards to add as prerequisites"></div>
         </div>
         <div id="detail-prereqs" class="dep-map"></div>
@@ -210,7 +210,7 @@
         <form id="thread-form">
           <div class="composer-identity"><span id="composer-avatar" class="avatar"></span><span id="composer-name"></span></div>
           <label for="thread-text" class="sr-only">Your reply</label>
-          <textarea id="thread-text" rows="1" maxlength="10000" required placeholder="Write a comment…"></textarea>
+          <textarea id="thread-text" rows="1" maxlength="10000" required placeholder="Write a commentâ€¦"></textarea>
           <div class="form-actions"><button class="button-primary" type="submit">Comment</button></div>
         </form>
       </section>
@@ -227,14 +227,14 @@
 </dialog>
 
 <dialog id="team-dialog" class="people-dialog" aria-labelledby="team-heading">
-  <header class="dialog-header"><div><p class="eyebrow">The people behind the work</p><h2 id="team-heading">People.</h2></div><button class="icon-button" data-close aria-label="Close people">×</button></header>
+  <header class="dialog-header"><div><p class="eyebrow">The people behind the work</p><h2 id="team-heading">People.</h2></div><button class="icon-button" data-close aria-label="Close people">أ—</button></header>
   <p class="muted small">Find a teammate by <strong>@username</strong>, name, or skill. Teammates create their own account; add an account to a board or share its join code.</p>
   <p id="team-message" class="feedback" role="status"></p>
   <div id="people-manager"></div>
 </dialog>
 
 <dialog id="teams-dialog" class="teams-dialog" aria-labelledby="teams-heading">
-  <header class="dialog-header"><div><p class="eyebrow">Spaces for the work</p><h2 id="teams-heading">Boards.</h2></div><button class="icon-button" data-close aria-label="Close boards">×</button></header>
+  <header class="dialog-header"><div><p class="eyebrow">Spaces for the work</p><h2 id="teams-heading">Boards.</h2></div><button class="icon-button" data-close aria-label="Close boards">أ—</button></header>
   <p class="muted small">Each board has its own projects, roster and join code. A valid join code adds you immediately; invitations wait in your notification bell.</p>
   <p id="teams-message" class="feedback" role="status"></p>
   <div id="teams-list"></div>
@@ -244,33 +244,33 @@
     <button type="button" id="choose-create" class="choose-option"><strong>Create a board</strong><span class="muted small">A new space with its own projects, cards and join code.</span></button>
     <button type="button" id="choose-join" class="choose-option"><strong>Join with a code</strong><span class="muted small">Paste the code a board owner gave you and join immediately.</span></button>
   </div>
-  <form id="team-join-form" hidden><h3>Join a board</h3><label for="join-code-input">Join code</label><input id="join-code-input" required maxlength="60" placeholder="XXXX-XXXX-…" autocomplete="off"><div class="form-actions"><button type="button" id="cancel-team-join">Cancel</button><button type="submit" class="button-primary">Join board</button></div></form>
+  <form id="team-join-form" hidden><h3>Join a board</h3><label for="join-code-input">Join code</label><input id="join-code-input" required maxlength="60" placeholder="XXXX-XXXX-â€¦" autocomplete="off"><div class="form-actions"><button type="button" id="cancel-team-join">Cancel</button><button type="submit" class="button-primary">Join board</button></div></form>
   <form id="team-form"><h3 id="team-form-heading">Create a board</h3><label for="team-name">Name</label><input id="team-name" name="name" required maxlength="80" placeholder="e.g. Atlas squad"><label for="team-desc">Description</label><textarea id="team-desc" name="description" rows="2" maxlength="300" placeholder="What is this board for?"></textarea><div class="form-actions"><button type="button" id="cancel-team-edit" hidden>Cancel edit</button><button type="submit" class="button-primary" id="team-form-submit">Create board</button></div></form>
 </dialog>
 
 <dialog id="squad-dialog" class="squad-dialog" aria-labelledby="squad-heading">
-  <header class="dialog-header"><div><p class="eyebrow">Reusable squads</p><h2 id="squad-heading">A new team.</h2></div><button class="icon-button" data-close aria-label="Close team form">×</button></header>
-  <p class="muted small">A Team is a named group from the directory. Inviting it to a board copies the people you check — it is a snapshot, not a live sync.</p>
+  <header class="dialog-header"><div><p class="eyebrow">Reusable squads</p><h2 id="squad-heading">A new team.</h2></div><button class="icon-button" data-close aria-label="Close team form">أ—</button></header>
+  <p class="muted small">A Team is a named group from the directory. Inviting it to a board copies the people you check â€” it is a snapshot, not a live sync.</p>
   <p id="squad-message" class="feedback" role="status"></p>
   <form id="squad-form">
     <label for="squad-name">Team name</label><input id="squad-name" required maxlength="60" placeholder="e.g. Backend, Design, QA">
     <label for="squad-desc">Description <span class="muted small">optional</span></label><textarea id="squad-desc" rows="2" maxlength="300" placeholder="What does this squad own?"></textarea>
     <div class="section-head"><h3>Members</h3><span id="squad-count" class="muted small">0 selected</span></div>
-    <label class="sr-only" for="squad-search">Search the directory</label><input id="squad-search" type="search" placeholder="Filter by name, @username or talent…" autocomplete="off">
+    <label class="sr-only" for="squad-search">Search the directory</label><input id="squad-search" type="search" placeholder="Filter by name, @username or talentâ€¦" autocomplete="off">
     <div id="squad-members" class="checklist"></div>
     <div class="form-actions"><button type="button" data-close>Cancel</button><button type="submit" id="squad-submit" class="button-primary">Save team</button></div>
   </form>
 </dialog>
 
 <dialog id="board-invite-dialog" class="tool-drawer invite-drawer" aria-labelledby="board-invite-heading">
-  <header class="tool-drawer-head dialog-header"><div><p class="eyebrow">Grow the board</p><h2 id="board-invite-heading">Invite people.</h2></div><button class="icon-button" data-close aria-label="Close invites">×</button></header>
+  <header class="tool-drawer-head dialog-header"><div><p class="eyebrow">Grow the board</p><h2 id="board-invite-heading">Invite people.</h2></div><button class="icon-button" data-close aria-label="Close invites">أ—</button></header>
   <div class="tool-drawer-body invite-drawer-body">
     <p id="board-invite-message" class="feedback" role="status"></p>
     <section class="invite-builder">
       <div class="section-head"><h3>Saved teams</h3><span class="muted small">Check a team, then uncheck anyone who should not come.</span></div>
       <div id="invite-teams" class="invite-teams"></div>
       <div class="section-head"><h3>Add extra people</h3><span class="muted small">Search the directory by @username or name</span></div>
-      <input id="invite-search" type="search" placeholder="Add extra people by @username or name…" autocomplete="off">
+      <input id="invite-search" type="search" placeholder="Add extra people by @username or nameâ€¦" autocomplete="off">
       <div id="invite-search-results" class="invite-search-results"></div>
       <div class="invite-actions"><span id="invite-summary" class="muted small">No one selected yet.</span><button type="button" id="invite-send" class="button-primary">Send invitations</button></div>
     </section>
@@ -282,14 +282,14 @@
 </dialog>
 
 <dialog id="notify-dialog" class="notify-dialog" aria-labelledby="notify-heading">
-  <header class="dialog-header"><div><p class="eyebrow">Your alerts</p><h2 id="notify-heading">Notifications.</h2></div><button class="icon-button" data-close aria-label="Close notifications">×</button></header>
+  <header class="dialog-header"><div><p class="eyebrow">Your alerts</p><h2 id="notify-heading">Notifications.</h2></div><button class="icon-button" data-close aria-label="Close notifications">أ—</button></header>
   <p class="muted small">Board invitations wait here until you accept or decline. Other items are read-only pointers.</p>
   <p id="notify-message" class="feedback" role="status"></p>
   <div id="notify-list" class="notify-list"></div>
 </dialog>
 
 <dialog id="join-code-dialog" aria-labelledby="join-code-heading">
-  <header class="dialog-header"><div><p class="eyebrow">Shown once</p><h2 id="join-code-heading">New join code.</h2></div><button class="icon-button" data-close aria-label="Close join code">×</button></header>
+  <header class="dialog-header"><div><p class="eyebrow">Shown once</p><h2 id="join-code-heading">New join code.</h2></div><button class="icon-button" data-close aria-label="Close join code">أ—</button></header>
   <p id="join-code-note" class="muted small">Copy this code now. It is not stored in readable form.</p>
   <label for="join-code-value">Join code</label>
   <input id="join-code-value" readonly autocomplete="off" spellcheck="false">
@@ -298,7 +298,7 @@
 </dialog>
 
 <dialog id="skills-dialog" class="skills-dialog" aria-labelledby="skills-heading">
-  <header class="dialog-header"><div><p class="eyebrow" id="skills-eyebrow">Skills</p><h2 id="skills-heading">Customize skills.</h2></div><button class="icon-button" data-close aria-label="Close skill editor">×</button></header>
+  <header class="dialog-header"><div><p class="eyebrow" id="skills-eyebrow">Skills</p><h2 id="skills-heading">Customize skills.</h2></div><button class="icon-button" data-close aria-label="Close skill editor">أ—</button></header>
   <p id="skills-context" class="muted small"></p>
   <div class="skill-scope-toggle" role="group" aria-label="Skill source">
     <button type="button" id="skills-global" aria-pressed="true">Use global profile skills</button>
@@ -308,7 +308,7 @@
   <form id="skills-form" hidden>
     <label for="skills-responsibility">Responsibility / context</label>
     <textarea id="skills-responsibility" rows="2" maxlength="2000" placeholder="What do they do in this team or project?"></textarea>
-    <label for="skills-input">Skills <span class="muted small">— separated by commas</span></label>
+    <label for="skills-input">Skills <span class="muted small">â€” separated by commas</span></label>
     <input id="skills-input" maxlength="2000" placeholder="Python, FastAPI, testing">
     <div id="skills-chips" class="skill-chips" aria-live="polite"></div>
     <p id="skills-message" class="feedback" role="status"></p>
@@ -317,27 +317,27 @@
 </dialog>
 
 <dialog id="assistant-dialog" class="tool-drawer planner-drawer" aria-labelledby="assistant-heading">
-  <header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Think it through</p><h2 id="assistant-heading">Your planning partner.</h2></div><button class="icon-button" data-close aria-label="Close assistant">×</button></header>
+  <header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Think it through</p><h2 id="assistant-heading">Your planning partner.</h2></div><button class="icon-button" data-close aria-label="Close assistant">أ—</button></header>
   <div class="tool-drawer-body planner-body">
-    <p class="assistant-notice">The assistant only drafts — you approve every change. Workspace context is sent to Groq.</p>
+    <p class="assistant-notice">The assistant only drafts â€” you approve every change. Workspace context is sent to Groq.</p>
     <div class="planner-context">
       <div class="context-pill context-project"><span id="chat-project-dot" class="context-dot project-none" aria-hidden="true"></span><label class="sr-only" for="chat-project">Planning project</label><select id="chat-project"><option value="">Ungrouped</option></select></div>
-      <div class="context-pill context-brief"><span class="context-label">Brief</span><span id="selected-brief">No brief selected</span><span class="brief-actions"><button id="brief-open" type="button">+ Add</button><button id="brief-detach" type="button" hidden aria-label="Remove brief">×</button></span></div>
-      <button type="button" id="use-knowledge" class="context-toggle" aria-pressed="false">📚 Library</button>
-      <button type="button" id="use-agent" class="context-toggle" aria-pressed="false">🤖 Agent Mode</button>
+      <div class="context-pill context-brief"><span class="context-label">Brief</span><span id="selected-brief">No brief selected</span><span class="brief-actions"><button id="brief-open" type="button">+ Add</button><button id="brief-detach" type="button" hidden aria-label="Remove brief">أ—</button></span></div>
+      <button type="button" id="use-knowledge" class="context-toggle" aria-pressed="false">ًں“ڑ Library</button>
+      <button type="button" id="use-agent" class="context-toggle" aria-pressed="false">ًں¤– Agent Mode</button>
     </div>
     <div class="planner-grid" id="planner-grid">
       <section class="planner-main">
-        <div id="chat-history" class="chat-history" role="log" aria-live="polite" aria-label="Planning conversation"><div class="chat-welcome"><span class="sparkle" aria-hidden="true">✧</span><h3>What are you thinking of building?</h3><p>Describe an idea, a change, or something that feels too big. We’ll break it down together.</p></div></div>
+        <div id="chat-history" class="chat-history" role="log" aria-live="polite" aria-label="Planning conversation"><div class="chat-welcome"><span class="sparkle" aria-hidden="true">âœ§</span><h3>What are you thinking of building?</h3><p>Describe an idea, a change, or something that feels too big. Weâ€™ll break it down together.</p></div></div>
         <p id="chat-message" class="feedback" role="status"></p>
-        <form id="chat-form" class="planner-composer"><label for="chat-input" class="sr-only">Your message</label><textarea id="chat-input" rows="2" maxlength="6000" required placeholder="Describe what you want to build or change…"></textarea><div class="composer-actions"><details class="chat-options"><summary>Options</summary><div class="chat-options-menu"><button type="button" id="clear-chat" class="button-quiet">New conversation</button></div></details><button type="button" id="preview-plan" class="button-quiet">Preview cards</button><button type="button" id="suggest-assignments" hidden class="button-quiet">Suggest assignments</button><button class="button-primary" type="submit">Send ↗</button></div></form>
+        <form id="chat-form" class="planner-composer"><label for="chat-input" class="sr-only">Your message</label><textarea id="chat-input" rows="2" maxlength="6000" required placeholder="Describe what you want to build or changeâ€¦"></textarea><div class="composer-actions"><details class="chat-options"><summary>Options</summary><div class="chat-options-menu"><button type="button" id="clear-chat" class="button-quiet">New conversation</button></div></details><button type="button" id="preview-plan" class="button-quiet">Preview cards</button><button type="button" id="suggest-assignments" hidden class="button-quiet">Suggest assignments</button><button class="button-primary" type="submit">Send â†—</button></div></form>
       </section>
       <aside id="proposal-panel" class="proposal-panel" hidden aria-label="Review proposed changes"></aside>
     </div>
   </div>
 </dialog>
 <dialog id="account-dialog" class="tool-drawer account-drawer" aria-labelledby="account-heading">
-  <header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Your workspace identity</p><h2 id="account-heading">Your account.</h2></div><button class="icon-button" data-close aria-label="Close account">×</button></header>
+  <header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Your workspace identity</p><h2 id="account-heading">Your account.</h2></div><button class="icon-button" data-close aria-label="Close account">أ—</button></header>
   <div class="tool-drawer-body account-body">
     <p id="account-description" class="muted"></p>
     <div id="account-profile" class="account-summary"></div>
@@ -364,25 +364,25 @@
       <p class="muted small">These are defaults whenever you join a new team or project. Each project can customize them without changing your global profile.</p>
       <div class="form-actions"><button type="submit" class="button-primary">Save profile</button></div>
     </form>
-    <p class="small muted">Comments use your account automatically. On a shared computer, sign out when you’re finished.</p>
+    <p class="small muted">Comments use your account automatically. On a shared computer, sign out when youâ€™re finished.</p>
     <div class="account-footer"><button id="sign-out">Sign out</button></div>
   </div>
 </dialog>
 <dialog id="invite-dialog" aria-labelledby="invite-heading">
-  <header class="dialog-header"><div><p class="eyebrow">Make room for a teammate</p><h2 id="invite-heading">Invite to the board.</h2></div><button class="icon-button" data-close aria-label="Close invitation">×</button></header>
+  <header class="dialog-header"><div><p class="eyebrow">Make room for a teammate</p><h2 id="invite-heading">Invite to the board.</h2></div><button class="icon-button" data-close aria-label="Close invitation">أ—</button></header>
   <p class="muted small">This private link lets this person choose a username and password. It works once and expires in 48 hours. Generating another link replaces the old one.</p><label for="invite-url">Invitation link</label><input id="invite-url" readonly><p class="muted small">A localhost link only works on this computer. For other devices, use a properly configured shared server address. Share the link privately.</p><p id="invite-message" class="feedback" role="status"></p><div class="form-actions"><button id="copy-invite" class="button-primary">Copy link</button></div>
 </dialog>
 <dialog id="brief-dialog" class="brief-dialog" aria-labelledby="brief-heading">
-  <header class="dialog-header"><div><p class="eyebrow">Start with the bigger picture</p><h2 id="brief-heading">Your project brief.</h2></div><button class="icon-button" data-close aria-label="Close project brief">×</button></header>
-  <p class="muted small">A PRD describes who this is for, what it should do, and what’s out of scope. Paste requirements or load .txt, .md, PDF, or Word (.docx). PDF/Word files are sent to your Python server for text extraction only. Review the text before saving. Scanned documents need OCR.</p>
+  <header class="dialog-header"><div><p class="eyebrow">Start with the bigger picture</p><h2 id="brief-heading">Your project brief.</h2></div><button class="icon-button" data-close aria-label="Close project brief">أ—</button></header>
+  <p class="muted small">A PRD describes who this is for, what it should do, and whatâ€™s out of scope. Paste requirements or load .txt, .md, PDF, or Word (.docx). PDF/Word files are sent to your Python server for text extraction only. Review the text before saving. Scanned documents need OCR.</p>
   <div class="brief-library"><div><label for="brief-library">Saved briefs</label><select id="brief-library"><option value="">New brief</option></select></div><button id="brief-new" type="button">New brief</button></div>
   <form id="brief-form"><label for="brief-project">Project</label><select id="brief-project"><option value="">Ungrouped</option></select><p class="muted small">New cards generated from this brief inherit its project. Existing cards keep their current labels.</p><label for="brief-title">Title</label><input id="brief-title" required maxlength="150" placeholder="e.g. Team notification preferences"><div class="brief-content-label"><label for="brief-content">Requirements</label><label class="file-button" for="brief-file">Load file</label><input id="brief-file" class="sr-only" type="file" accept=".txt,.md,.pdf,.docx,text/plain,text/markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></div><textarea id="brief-content" required minlength="80" maxlength="18000" rows="8" placeholder="Who is this for?
 What must they be able to do?
 How will we know it works?
-What should we leave out?"></textarea><p id="brief-counter" class="muted small">0 / 18,000 characters · minimum 80</p><p id="brief-message" class="feedback" role="status"></p><p class="muted small">PDF/.docx: up to 2 MB. Text files: up to 64 KB. Extracted text: up to 18,000 characters. Originals are not stored by the app. Saved briefs are visible to signed-in teammates. Selected brief text is sent to Groq when you discuss or generate cards. Don’t include secrets.</p><div class="form-actions"><button type="button" data-close>Cancel</button><button id="brief-save" class="button-primary" type="submit">Save and use brief</button></div></form>
+What should we leave out?"></textarea><p id="brief-counter" class="muted small">0 / 18,000 characters آ· minimum 80</p><p id="brief-message" class="feedback" role="status"></p><p class="muted small">PDF/.docx: up to 2 MB. Text files: up to 64 KB. Extracted text: up to 18,000 characters. Originals are not stored by the app. Saved briefs are visible to signed-in teammates. Selected brief text is sent to Groq when you discuss or generate cards. Donâ€™t include secrets.</p><div class="form-actions"><button type="button" data-close>Cancel</button><button id="brief-save" class="button-primary" type="submit">Save and use brief</button></div></form>
 </dialog>
 <dialog id="projects-dialog" class="tool-drawer projects-drawer" aria-labelledby="projects-heading">
-<header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Keep the bigger picture clear</p><h2 id="projects-heading">Your projects.</h2></div><button data-close class="icon-button" aria-label="Close projects">×</button></header>
+<header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Keep the bigger picture clear</p><h2 id="projects-heading">Your projects.</h2></div><button data-close class="icon-button" aria-label="Close projects">أ—</button></header>
 <div class="tool-drawer-body">
 <p class="muted small">Give each project a name, dates, priority and colour. Labels and board filters keep its tasks together.</p>
 <p id="projects-message" class="feedback" role="status"></p>
@@ -414,19 +414,19 @@ What should we leave out?"></textarea><p id="brief-counter" class="muted small">
 </div>
 </dialog>
 <dialog id="project-skills-dialog" aria-labelledby="project-skills-heading">
-  <header class="dialog-header"><div><p class="eyebrow">Project-scoped fit</p><h2 id="project-skills-heading">Project skills</h2></div><button class="icon-button" data-close aria-label="Close project skills">×</button></header>
+  <header class="dialog-header"><div><p class="eyebrow">Project-scoped fit</p><h2 id="project-skills-heading">Project skills</h2></div><button class="icon-button" data-close aria-label="Close project skills">أ—</button></header>
   <p id="project-skills-context" class="muted small"></p>
   <p id="project-skills-message" class="feedback" role="status"></p>
   <div id="project-skills-list" class="roster-list"></div>
 </dialog>
 <dialog id="project-log-dialog" aria-labelledby="project-log-heading">
-  <header class="dialog-header"><div><p class="eyebrow">Who did what, when</p><h2 id="project-log-heading">Project log</h2></div><button class="icon-button" data-close aria-label="Close project log">×</button></header>
-  <p id="project-log-sub" class="muted small">The stream starts on the day logging shipped — older work is honestly not reconstructed.</p>
+  <header class="dialog-header"><div><p class="eyebrow">Who did what, when</p><h2 id="project-log-heading">Project log</h2></div><button class="icon-button" data-close aria-label="Close project log">أ—</button></header>
+  <p id="project-log-sub" class="muted small">The stream starts on the day logging shipped â€” older work is honestly not reconstructed.</p>
   <p id="project-log-message" class="feedback" role="status"></p>
   <div id="project-log-list" class="log-list"></div>
 </dialog>
 <dialog id="validation-dialog" class="tool-drawer review-drawer" aria-labelledby="validation-heading">
-  <header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Checks → Validation → Done</p><h2 id="validation-heading">Review queue.</h2></div><button class="icon-button" data-close aria-label="Close review queue">×</button></header>
+  <header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Checks â†’ Validation â†’ Done</p><h2 id="validation-heading">Review queue.</h2></div><button class="icon-button" data-close aria-label="Close review queue">أ—</button></header>
   <div class="tool-drawer-body">
     <p class="muted small">A reviewer's findings advise; only a person passes a card to Done. A review never moves a card.</p>
     <p id="validation-message" class="feedback" role="status"></p>
@@ -435,17 +435,17 @@ What should we leave out?"></textarea><p id="brief-counter" class="muted small">
 </dialog>
 
 <dialog id="project-delete-dialog" aria-labelledby="project-delete-heading">
-<header class="dialog-header"><div><p class="eyebrow">Review before deleting</p><h2 id="project-delete-heading">Delete project?</h2></div><button data-close class="icon-button" aria-label="Cancel project deletion">×</button></header>
+<header class="dialog-header"><div><p class="eyebrow">Review before deleting</p><h2 id="project-delete-heading">Delete project?</h2></div><button data-close class="icon-button" aria-label="Cancel project deletion">أ—</button></header>
 <p id="project-delete-summary"></p><div id="project-delete-items" class="deletion-items"></div><p class="feedback error">This permanently removes the project, its cards, their comments, and its saved briefs/revisions from the active database. Other projects and team accounts stay. There is no in-app undo; private backups may still contain older data.</p>
 <p id="project-delete-message" class="feedback" role="status"></p><form id="project-delete-form"><label for="project-delete-name">Type the exact project name to confirm</label><input id="project-delete-name" required autocomplete="off"><div class="form-actions"><button data-close type="button">Keep project</button><button type="submit" id="project-delete-confirm" class="button-danger">Permanently delete project</button></div></form>
 </dialog>
 <dialog id="knowledge-dialog" class="tool-drawer knowledge-drawer" aria-labelledby="knowledge-heading">
-<header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Answer from what you already wrote</p><h2 id="knowledge-heading">Document library.</h2></div><button data-close class="icon-button" aria-label="Close documents">×</button></header>
+<header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Answer from what you already wrote</p><h2 id="knowledge-heading">Document library.</h2></div><button data-close class="icon-button" aria-label="Close documents">أ—</button></header>
 <div class="tool-drawer-body">
-<p class="muted small">PDF and Word files are parsed into labelled passages (source · page · heading) that you review before saving. Original files are never stored. The Plan with AI chat can quote these passages when the 📚 Library toggle is on.</p>
+<p class="muted small">PDF and Word files are parsed into labelled passages (source آ· page آ· heading) that you review before saving. Original files are never stored. The Plan with AI chat can quote these passages when the ًں“ڑ Library toggle is on.</p>
 <p id="knowledge-message" class="feedback" role="status"></p>
 <section class="knowledge-drop" id="knowledge-drop" aria-label="Upload documents">
-  <label class="drop-target" for="knowledge-files"><span class="drop-glyph" aria-hidden="true">⇪</span><strong>Drop PDF or Word files here</strong><span>or click to extract passages for review</span></label>
+  <label class="drop-target" for="knowledge-files"><span class="drop-glyph" aria-hidden="true">â‡ھ</span><strong>Drop PDF or Word files here</strong><span>or click to extract passages for review</span></label>
   <input id="knowledge-files" class="sr-only" type="file" multiple accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
   <div class="drop-controls">
     <label class="sr-only" for="knowledge-project">Attach saved passages to a project board</label>
@@ -460,10 +460,11 @@ What should we leave out?"></textarea><p id="brief-counter" class="muted small">
 <div id="knowledge-list" class="doc-grid"></div>
 <div id="knowledge-review" class="knowledge-review" hidden></div>
 <h3>Find a passage</h3>
-<form id="knowledge-search-form" class="search-pill"><span class="search-glyph" aria-hidden="true">⌕</span><label class="sr-only" for="knowledge-query">Search passages</label><input id="knowledge-query" maxlength="2000" placeholder="Search passages (Persian or English)…"><button type="submit" id="knowledge-search-button">Search</button></form>
+<form id="knowledge-search-form" class="search-pill"><span class="search-glyph" aria-hidden="true">âŒ•</span><label class="sr-only" for="knowledge-query">Search passages</label><input id="knowledge-query" maxlength="2000" placeholder="Search passages (Persian or English)â€¦"><button type="submit" id="knowledge-search-button">Search</button></form>
 <div id="knowledge-results" class="passage-results"></div>
 </div>
 </dialog>
 <div id="toasts" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 </body>
 </html>
+

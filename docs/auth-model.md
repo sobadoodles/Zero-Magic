@@ -53,8 +53,10 @@ Legend: `Cookie` means the session-cookie path; `Bearer` means `Authorization: B
 ### Cards & comments (`/api/v1/cards/*`)
 
 Router-level `Depends(require_user)` (`app/cards.py:17`). Every signed-in
-member may create, list, read, patch, delete cards and add comments **on boards
-they belong to**. Board membership decides access: another board's card id is
+member may create, list, read, edit, move and comment cards **on boards they
+belong to**; **deleting or reassigning** a card needs its creator, a board
+leader or the workspace owner (`cards.can_destroy_card`, 403 otherwise).
+Board membership decides access: another board's card id is
 404 on every route (read, patch, delete, dependencies, comments, stage,
 assignee) so ids cannot be probed; the persisted per-user selection decides
 which board `GET /cards` lists and which board a new card is stamped with (see
@@ -72,6 +74,7 @@ paths; humans still make those moves.
 | `PATCH /people/{id}` | ✓ | own (else 403) | `team.py:56–58`: `"Only the owner or this person can edit this profile."` |
 | `PATCH /cards/{id}/assignee` | ✓ | ✓ | Human-kind only; unknown `person_id` → 404; assignee must belong to (or have home-board access to) the card's board |
 | `PATCH /cards/{id}/user-state` | ✓ | ✓ | Personal triage, **self-only** (user id from the session); another board's card → 404. Priority and the one focus pin per (user, board) are private and never merged into the card payload |
+| `DELETE /cards/{id}`, `PATCH /cards/{id}/assignee` | ✅ | creator, leader or owner (else 403) | Destructive actions only; editing, moving and commenting stay board-wide. Legacy cards without `created_by` are owner/leader-managed |
 
 ### Team boards (`/api/v1/team-boards/*`)
 
@@ -156,6 +159,7 @@ for agents — is the one genuine gap"*. Each clause is locked by a named test:
 | Self-serve **sign-up never mints an owner**, needs an owner first, is throttled, uniqueness-checked, and rolls back on a bad join code; the handle directory is admin-only | `app/auth.py::register` / `check_username` / `directory` | `tests/test_register.py` — 20 tests: `::test_register_blocked_until_an_owner_exists`, `::test_register_never_admin_even_if_payload_injects_role`, `::test_register_ip_throttle_forty_two_nine`, `::test_register_invalid_join_code_409_and_creates_no_account`, `::test_directory_member_forbidden_anonymous_unauthorized` |
 | **Leaders decide joins** and **appoint/demote leaders but never the owner**; plain members cannot; board settings stay owner-only | `manages_board` (`app/team_boards.py`), used by `decide` and `set_member_role`; `add_member`/`invite_to_board` already accept leaders (pending) | `tests/test_leader_and_triage.py::test_leader_decides_join_requests_and_appoints_leaders_but_not_the_owner` |
 | **Personal triage is self-only and private**: priority + one focus pin per (user, board), 404 off-board, never in the shared card payload | `card_user_state` (`app/storage.py`) + `cards.set_card_user_state` (`app/cards.py`) | `tests/test_leader_and_triage.py::test_triage_is_private_and_one_focus_pin_per_board`, `::test_user_state_is_404_for_a_card_on_another_board` |
+| **Destructive card actions are owner-gated** (BUG-1/8 decision): delete and reassign need the creator, a board leader or the workspace owner; edit/move/comment stay board-wide; project deletion refuses to take another member's cards | `cards.can_destroy_card` / `require_card_privilege`, `team.assign_person`, `projects._refuse_foreign_cards` | `tests/test_card_ownership.py` (6 tests) |
 | **Cross-board references are refused**: a card cannot link another board's project or prerequisite, and a person without access cannot be assigned | `validate_project(..., user)`, dependency board check, `team.assign_person` | `tests/test_leader_and_triage.py::test_a_card_cannot_link_a_project_from_another_board`, `::test_dependencies_and_assignees_cannot_cross_boards`; isolation itself: `tests/test_board_switching.py` |
 
 ## 4. What "done" looks like

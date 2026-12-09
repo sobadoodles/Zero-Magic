@@ -3,7 +3,7 @@ const $ = selector => document.querySelector(selector);
 const STAGES = ["Spec", "Ready", "Building", "Checks", "Validation", "Done"];
 const MOVES = {Spec:["Ready"], Ready:["Building"], Building:["Checks"], Checks:["Validation","Building"], Validation:["Done","Building"], Done:[]};
 let dragCard = null; // {id, stage} of the card currently being dragged; read by column dragover to decide a legal highlight.
-const state = {boardView:"kanban", visibleCount:0, deadlineFilter:"", collapsed:{}, calendar:null, directory:{}, selectedCard:null, prereqOpen:false, projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, chatId:crypto.randomUUID(), proposal:null, proposalSelection:{selected:[],edits:{}}, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false, knowledgeReview:null, projectSkills:null, teams:[], teamEdit:null, teamDirectory:{view:"people", layout:"grid", teamFilter:null, query:""}, peopleBoard:null, skillsEditor:null, savedTeams:[], workplace:[], notifications:{items:[], total:0}, triage:{}, reviews:[], reviewing:[], squadEdit:null, inviteBoard:null, inviteSelection:{users:new Set(), teams:new Set()}, meTabs:{}, reg:{step:1, skills:[], avatar:"", username:"", available:null}};
+const state = {boardView:"kanban", visibleCount:0, deadlineFilter:"", collapsed:{}, calendar:null, directory:{}, selectedCard:null, prereqOpen:false, projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, chatId:crypto.randomUUID(), proposal:null, proposalSelection:{selected:[],edits:{}}, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false, knowledgeReview:null, projectSkills:null, teams:[], teamEdit:null, teamDirectory:{view:"people", layout:"grid", teamFilter:null, query:""}, peopleBoard:null, skillsEditor:null, savedTeams:[], workplace:[], notifications:{items:[], total:0}, triage:{}, reviews:[], reviewing:[], boardRole:null, squadEdit:null, inviteBoard:null, inviteSelection:{users:new Set(), teams:new Set()}, meTabs:{}, reg:{step:1, skills:[], avatar:"", username:"", available:null}};
 
 /* Colour theme — a persisted UI preference (auto | light | dark). "auto" follows
    the OS via CSS prefers-color-scheme; light/dark force [data-theme] on <html>.
@@ -1138,6 +1138,15 @@ function renderStage(card) {
   }
   $("#stage-hint").textContent = select.disabled ? "Done is final in this workflow." : "Stage and assignment changes save immediately. Only allowed next stages are shown.";
 }
+// Mirrors app/cards.py::can_destroy_card: delete and reassign are owner-gated
+// (creator, board leader, workspace owner). The backend is the source of truth;
+// this only hides controls that would 403.
+function canManageCard(card) {
+  const user = state.user;
+  if (!user) return false;
+  if (user.is_admin || ["owner","leader"].includes(state.boardRole)) return true;
+  return card.created_by != null && String(card.created_by) === String(user.id);
+}
 function renderAssignee(card) {
   const select = $("#assignee-select"); select.replaceChildren(new Option("Unassigned",""));
   for (const p of state.people) select.add(new Option(p.name,String(p.id)));
@@ -1146,7 +1155,9 @@ function renderAssignee(card) {
     if (![...select.options].some(o => o.value === value)) select.add(new Option(assigneeName(card),value));
     select.value = value;
   }
-  select.disabled = !state.peopleReady;
+  const allowed = canManageCard(card);
+  select.disabled = !state.peopleReady || !allowed;
+  select.title = allowed ? "" : "Only the card's creator, a board leader or a workspace owner can reassign it.";
   if (!state.peopleReady) select.title = "Install the team API to enable assignment.";
   renderAssigneePreview(card);
 }
@@ -1301,7 +1312,7 @@ async function openCard(id, opener, options = {}) {
   renderStage(card); renderAssignee(card); renderDeadline(card); renderProjectDot(card); renderWorkType(card);
   $("#card-project").value = card.project_id || "";
   $("#prereq-picker").hidden = true; $("#add-prereq").textContent = "+ Add prerequisite";
-  $("#delete-confirm-row").hidden = true; $("#delete-card").hidden = false;
+  $("#delete-confirm-row").hidden = true; $("#delete-card").hidden = !canManageCard(card);
   showDialog($("#card-drawer"), opener);
   await startThread(card, options.focusComposer);
   renderRuns(card); scheduleRunsRefresh(card);
@@ -2308,6 +2319,9 @@ async function loadBoardSwitcher() {
       return option;
     }));
     if (selection.board_id != null) select.value = String(selection.board_id);
+    // The caller's role on the board they are working in (owner|leader|member),
+    // so destructive card actions can be hidden when the backend would 403.
+    state.boardRole = mine.find(b => String(b.id) === select.value)?.role || null;
     select.disabled = mine.length <= 1;
     select.onchange = async () => {
       select.disabled = true;

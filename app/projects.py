@@ -172,6 +172,21 @@ def digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 
+def _refuse_foreign_cards(snapshot, user):
+    """Project deletion must not be a side door to someone else's cards (BUG-8).
+
+    The project owner may delete their own project, but a card created by another
+    member is theirs: move it out first, or ask a board leader.
+    """
+    from app.cards import can_destroy_card
+    blocked = [c['id'] for c in snapshot['cards'] if not can_destroy_card(c, user)]
+    if blocked:
+        raise HTTPException(
+            409, 'This project holds cards created by other members ('
+                 + ', '.join(f'#{i}' for i in blocked[:10])
+                 + '). Move them out, or ask a board leader, before deleting the project.')
+
+
 def purge_proposals(card_ids,brief_ids,project_id,keep=None):
     for key,record in list(storage.proposals.items()):
         if key==keep:continue
@@ -187,6 +202,7 @@ def purge_proposals(card_ids,brief_ids,project_id,keep=None):
 def preview_deletion(project_id:UUID,user=Depends(require_user)):
     ident=str(project_id);project=project_for(ident,user);can_manage(project,user)
     snap=deletion_snapshot(ident);now=time.time()
+    _refuse_foreign_cards(snap,user)
     for key,p in list(storage.proposals.items()):
         if p['expires']<now:del storage.proposals[key]
     if len(storage.proposals)>=200:raise HTTPException(429,'Too many pending previews. Try again later.')
@@ -212,6 +228,7 @@ def confirm_deletion(token:UUID,payload:DeleteApproval,user=Depends(require_user
     if record['expires']<time.time():raise HTTPException(410,'Deletion preview expired. Review a fresh preview.')
     ident=record['data']['project_id'];can_manage(project_for(ident,user),user)
     snap=deletion_snapshot(ident)
+    _refuse_foreign_cards(snap,user)
     if digest(snap)!=record['baseline']:raise HTTPException(409,'This project changed. Review a fresh deletion preview.')
     ids={c['id'] for c in snap['cards']};docs={d['id'] for d in snap['briefs']}
     for key in ids:del storage.cards[key]
