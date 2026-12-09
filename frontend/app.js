@@ -1351,6 +1351,34 @@ function openCreate(opener, presetDue=null) {
   showDialog($("#create-dialog"),opener);
 }
 $("#new-card").addEventListener("click",event => openCreate(event.currentTarget));
+
+// Near-duplicate hint before a card is created (feature 5). Advisory: it lists
+// similar cards, never blocks the create. The threshold comes from
+// docs/card-similarity.md.
+async function checkSimilarCards(target) {
+  const title = $("#card-title").value.trim();
+  if (!title) { target.hidden = true; return; }
+  target.hidden = false; target.replaceChildren(node("p","muted small","Looking for similar cards…"));
+  try {
+    const data = await api("/api/v1/cards/similar", json("POST", {title, goal: $("#card-goal").value.trim()}));
+    target.replaceChildren();
+    if (!data.results.length) { target.append(node("p","muted small","No similar cards on this board.")); return; }
+    target.append(node("p","muted small",`Similar cards (over ${Math.round(data.threshold*100)}%):`));
+    for (const hit of data.results) {
+      const row = button("", "similar-hit");
+      row.setAttribute("aria-label", `Open similar card #${hit.card_id}: ${hit.title}`);
+      row.append(node("span", "badge badge-" + stageFamily(hit.stage), hit.stage),
+        node("span","similar-hit-title", hit.title),
+        node("span","mono-num", `#${hit.card_id} · ${Math.round(hit.similarity*100)}%`));
+      row.addEventListener("click", () => { closeDialog($("#create-dialog")); openCard(hit.card_id, $("#new-card")).catch(e => toastError(e.message)); });
+      target.append(row);
+    }
+  } catch (error) {
+    target.replaceChildren(node("p","muted small","Could not check for similar cards: " + error.message));
+  }
+}
+$("#similar-check").addEventListener("click", () => checkSimilarCards($("#similar-hits")));
+
 $("#card-form").addEventListener("submit",event => {
   event.preventDefault(); const form = event.currentTarget;
   action(form.querySelector("[type=submit]"),form.querySelector(".feedback"),async () => {

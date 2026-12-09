@@ -5,7 +5,7 @@
 questions you must be able to answer cold at the end of the day (defense prep,
 rubric: Explainability 20 pts). If something moves, it moves here first.
 
-Last update: 10 Dec 2026, reviewer agent + review queue shipped (advisory), triage UI done.
+Last update: 10 Dec 2026, owner-gated destructive actions + similar-card search (threshold from real examples).
 
 ---
 

@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Zero Magic â€” Board</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2026-12-10-02">
+  <link rel="stylesheet" href="/static/styles.css?v=2026-12-10-03">
   <script defer src="/static/vendor/marked.umd.js"></script>
   <script defer src="/static/vendor/purify.min.js"></script>
-  <script defer src="/static/app.js?v=2026-12-10-02"></script>
+  <script defer src="/static/app.js?v=2026-12-10-03"></script>
 </head>
 <body>
 <section id="auth-screen" class="auth-screen" aria-labelledby="auth-heading" hidden>
@@ -139,7 +139,7 @@
 
 <dialog id="create-dialog" aria-labelledby="create-heading">
   <header class="dialog-header"><div><p class="eyebrow">Start with intent</p><h2 id="create-heading">A new card.</h2></div><button class="icon-button" data-close aria-label="Close new card">أ—</button></header>
-  <form id="card-form"><label for="create-project">Project</label><select id="create-project" name="project_id"><option value="">Ungrouped</option></select><label for="card-title">Title</label><input id="card-title" name="title" placeholder="What needs to be built?" required maxlength="500"><label for="card-goal">Goal</label><textarea id="card-goal" name="goal" rows="3" placeholder="What should this achieve?" required></textarea><label for="create-due">Deadline <span class="muted small">â€” optional</span></label><input id="create-due" name="due_date" type="date"><p class="muted small">Starts in Spec. Add details and an assignee after creating it.</p><p class="feedback" role="status"></p><div class="form-actions"><button type="button" data-close>Cancel</button><button class="button-primary" type="submit">Create card</button></div></form>
+  <form id="card-form"><label for="create-project">Project</label><select id="create-project" name="project_id"><option value="">Ungrouped</option></select><label for="card-title">Title</label><input id="card-title" name="title" placeholder="What needs to be built?" required maxlength="500"><div class="title-row"><button type="button" id="similar-check" class="mini-action">Find similar</button><div id="similar-hits" class="similar-hits" hidden></div></div><label for="card-goal">Goal</label><textarea id="card-goal" name="goal" rows="3" placeholder="What should this achieve?" required></textarea><label for="create-due">Deadline <span class="muted small">â€” optional</span></label><input id="create-due" name="due_date" type="date"><p class="muted small">Starts in Spec. Add details and an assignee after creating it.</p><p class="feedback" role="status"></p><div class="form-actions"><button type="button" data-close>Cancel</button><button class="button-primary" type="submit">Create card</button></div></form>
 </dialog>
 
 <dialog id="card-drawer" class="card-sheet" aria-labelledby="detail-heading">
@@ -467,4 +467,6 @@ What should we leave out?"></textarea><p id="brief-counter" class="muted small">
 <div id="toasts" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 </body>
 </html>
+
+
 

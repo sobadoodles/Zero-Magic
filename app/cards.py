@@ -125,6 +125,36 @@ def list_cards(user=Depends(require_user)):
         ]
 
 
+class SimilarCardsInput(BaseModel):
+    """Free text to compare against this board's cards (the create dialog sends
+    the title, optionally the goal and criteria)."""
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=200)
+    goal: str = Field(default="", max_length=2000)
+    acceptance_criteria: list[str] = Field(default_factory=list, max_length=12)
+    exclude_card_id: int | None = None
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+@router.post("/similar")
+def find_similar_cards(payload: SimilarCardsInput, user=Depends(require_user)):
+    """Near-duplicate cards on the caller's board, ranked by embedding similarity.
+
+    Advisory: it never blocks a create. Board-scoped like every card read - the
+    candidates are only the caller's board's cards.
+    """
+    from app import card_similarity
+    from app.team_boards import content_board_id, record_board_id
+    with storage.transaction() as db:
+        board_id = content_board_id(db, user)
+        cards = [c for c in storage.cards.values() if record_board_id(db, c) == board_id]
+    text = "\n".join([payload.title, payload.goal, *payload.acceptance_criteria]).strip()
+    model = card_similarity.get_model()  # 503 with a plain message when unavailable
+    results = card_similarity.similar_cards(
+        text, cards, model=model, exclude_id=payload.exclude_card_id, limit=payload.limit)
+    return {"threshold": card_similarity.DEFAULT_THRESHOLD, "results": results}
+
+
 @router.get("/user-state")
 @storage.synchronized
 def list_card_user_state(user=Depends(require_user)):

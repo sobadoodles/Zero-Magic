@@ -1472,6 +1472,14 @@ body:has(dialog[open]) { overflow: hidden; }
 .review-note { min-height: 44px; font-size: 13px; }
 .review-actions { display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap; }
 .column-review { font-size: 13px; }
+
+/* Near-duplicate hint in the create dialog (feature 5): a list, never a block. */
+.title-row { display: flex; align-items: flex-start; gap: var(--space-2); flex-wrap: wrap; margin-block-end: var(--space-2); }
+.similar-hits { flex: 1 1 100%; display: grid; gap: var(--space-1); padding: var(--space-2); border: 1px dashed var(--border-default); border-radius: var(--radius-md); background: var(--bg-surface-subtle); }
+.similar-hits:empty { display: none; }
+.similar-hit { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--bg-surface); text-align: start; }
+.similar-hit:hover { border-color: var(--border-default); background: var(--brand-soft); }
+.similar-hit-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
 .log-who { font-weight: 600; overflow-wrap: anywhere; }
 .log-text { overflow-wrap: anywhere; color: var(--text-primary); }
 .log-time { font-size: 11px; color: var(--text-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }

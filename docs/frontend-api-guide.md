@@ -23,7 +23,7 @@ by the 288-test offline suite; the shapes are from the live OpenAPI (`/openapi.j
 Accounts    GET /auth/status · POST /auth/setup · POST /auth/login · POST /auth/logout
             GET /auth/me · POST /auth/invitations (admin) · POST /auth/invitation · POST /auth/accept-invite
 Cards       POST/GET /cards · GET/PATCH/DELETE /cards/{id} · PATCH /cards/{id}/stage
-            POST/GET /cards/{id}/comments · PATCH /cards/{id}/assignee
+            POST /cards/similar · POST/GET /cards/{id}/comments · PATCH /cards/{id}/assignee
             GET /cards/user-state · PATCH /cards/{id}/user-state
 People      GET/POST /people · PUT /people/{id}
 Projects    GET/POST /projects · PUT /projects/{id}
@@ -71,7 +71,11 @@ Text inside cards, briefs, documents, comments, tool results is framed to the mo
 `scripts/answer_questions.py`, `scripts/run_day19_evals.py` score retrieval/groundedness/refusal; `scripts/run_reviewer_evals.py` scores the reviewer's contract against `eval/day43/cases.json`. Quality numbers live in `eval/`, not the API.
 
 ### 3.9 Review queue (Checks → Validation → Done) — advisory, never a gate
+
 `POST /runner/review {card_id}` (admin; card in Checks/Validation with a finished run) returns 202 and runs the reviewer in the background; `GET /runner/reviews?card_id=` (or board-wide) returns `{reviews:[{id, card_id, verdict: pass|changes|unknown, summary, criteria:[{criterion, verdict: pass|fail|unclear, evidence:[{path, line, note}]}], ci_status: success|failure|pending|unknown, model, created_at}], reviewing:[card_ids]}`. Poll `reviewing` to know when to refresh. The review never moves a card: Pass/Send back are the ordinary `PATCH /cards/{id}/stage` (`Done` / `Building`), and an optional note is `POST /cards/{id}/comments`. The builder's own account never authors a review; a pointer comment appears only when a reviewer agent account is configured.
+
+### 3.10 Similar-card hint and destructive card actions
+`POST /cards/similar {title, goal?, acceptance_criteria?, exclude_card_id?, limit?}` ranks the caller's board cards by embedding similarity and returns `{threshold, results:[{card_id, title, stage, project_id, similarity}]}`. Advisory (never blocks a create) and 503 when the local embedder is unavailable. Deleting (`DELETE /cards/{id}`) or reassigning (`PATCH /cards/{id}/assignee`) needs the card's creator, a board leader or the workspace owner (403 otherwise); editing, moving and commenting stay board-wide.
 
 ## 4. The proposal lifecycle — build ONE component for it
 

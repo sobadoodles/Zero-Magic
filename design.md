@@ -274,6 +274,10 @@ stays right-to-left. System labels keep the document direction.
   criterion with a `.review-evidence` mono file:line line; `.review-note`
   (44px) and `.review-actions` hold the human decision. Advisory only: the
   reviewer never moves a card.
+- **Similar-card hint** `.similar-hits` — the create dialog's dashed subtle
+  panel under the title (the `Find similar` button). `.similar-hit` rows are
+  44px surface buttons (stage badge, ellipsised `.similar-hit-title`, mono
+  `#id · %`), opening the matched card. Advisory: it never blocks a create.
 - **Feedback** `.feedback` — `--brand-soft` block with 3px inline-start brand
   border; `.feedback.error` swaps to coral ink/border (`role="alert"`).
 
