@@ -241,7 +241,7 @@ def assign_person(card_id: int, payload: AssignmentInput, user=Depends(require_u
         from app.team_boards import accessible_board_ids, record_board_id
         with storage.transaction() as db:
             card_board = record_board_id(db, card)
-            target = db.execute("SELECT id, is_admin FROM users WHERE person_id=?",
+            target = db.execute("SELECT id, is_admin, is_agent FROM users WHERE person_id=?",
                                 (payload.person_id,)).fetchone()
             if target is None:
                 # A profile-only legacy record has no board of its own; only the
@@ -252,8 +252,10 @@ def assign_person(card_id: int, payload: AssignmentInput, user=Depends(require_u
             elif not target["is_admin"] and card_board not in accessible_board_ids(
                     db, {"id": target["id"], "is_admin": False}):
                 raise HTTPException(status_code=404, detail="Person not found")
+        # N-4: an agent account is assigned as an agent, so the poll worker can
+        # find its own cards. Humans (and profile-only rows) keep kind "human".
         card["assignee"] = {
-            "kind": "human",
+            "kind": "agent" if target is not None and target["is_agent"] else "human",
             "identifier": str(payload.person_id),
         }
         who_id, who = actor_of(user)

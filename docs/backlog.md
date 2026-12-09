@@ -5,7 +5,7 @@
 questions you must be able to answer cold at the end of the day (defense prep,
 rubric: Explainability 20 pts). If something moves, it moves here first.
 
-Last update: 9 Dec 2026, reviewer round 2 (P0 security + P1 input correctness).
+Last update: 9 Dec 2026, reviewer round 2 (P0 security, P1 input, P2 backend).
 
 ---
 
@@ -37,7 +37,9 @@ Last update: 9 Dec 2026, reviewer round 2 (P0 security + P1 input correctness).
 | N-2 agent token could move a card to Done | Fixed | `users.is_agent` + 403 in `change_card_stage` for Validation/Done; `tests/test_agent_identity.py` covers cookie and Bearer. |
 | N-5 runner account was an admin | Fixed | `scripts/provision_runner_agent.py` creates/converts a **non-admin agent**, seeds its token, and grants board membership. The live `runner-bot` was converted on 9 Dec (id 5, boards 1–2); new boards need `--board-id`. |
 | N-3 runner built against `master` (one commit) | Partly | `_default_base()` now follows `origin/HEAD` (or `RUNNER_BASE`); **still needs a real main branch**: merge the feature branches and set the GitHub default. |
-| N-4 cards cannot be assigned to an agent | Open | worker still takes every Ready card; design in `docs/specs/agent-runner.md` pending |
+| N-4 cards cannot be assigned to an agent | Fixed | assignment stored as `kind: "agent"` (`app/team.py`); the poll worker claims only its own assigned cards and fails closed without an identity (`app/runner.py::assigned_agent_id`); `tests/test_agent_assignment.py` |
+| A09 security/application logging | Fixed (prototype scope) | structured JSON events in `app/observability.py`; login failure/rate-limit, token revoke, agent-stage refusal; `tests/test_logging.py` |
+| browser checks not in CI | Fixed (2 of 7) | CI matrix runs login-JS and boot-resilience checks against their own fresh DB/port |
 | N-6 garbled PR text | Fixed (unproven in a live PR) | agent env now forces `PYTHONIOENCODING=utf-8` / `PYTHONUTF8=1` (`app/runner.py::agent_env`), locked by `tests/test_runner.py`. Root cause is the Windows legacy code page; verify on the next live run. |
 | plan-coverage overclaims (three-tier ✅) | Fixed | row 23 is 🟡 "decided, not built" |
 

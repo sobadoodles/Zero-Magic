@@ -557,14 +557,20 @@ requires documented limitations.
 
 ## A09 — Security Logging and Monitoring Failures
 - **Risk:** no audit trail means incidents are invisible.
-- **In the repo:** **not implemented by design** for a localhost prototype —
-  no audit log, no SIEM, no login-incident alerting. The only "log" is the
-  `login_attempts` table (rate-limit evidence retained even on failure —
-  `app/auth.py::login`). PROJECT-KNOWLEDGE.md §5 records this as an explicit
-  non-goal.
-- **Status:** **Known gap (recorded).** Deliberate at prototype scale; the
-  deployment path (PROJECT-KNOWLEDGE.md §10 item 9) lists audit logging as
-  its own follow-on deliverable, not silent debt.
+- **In the repo:** the app emits **structured JSON events** on the `zero_magic`
+  logger namespace (`app/observability.py`): one object per line with a stable
+  `event` name and non-secret context (user id, username, card/board id, IP).
+  Security events at WARNING: `auth.login_failed`, `auth.login_rate_limited`,
+  `auth.token_revoked`, `card.stage_refused` (an agent trying to validate its own
+  work). The formatter copies only a whitelist of fields, so an extra attached by
+  another logger cannot leak a password or token. An in-app runner crash is
+  logged with its traceback on `zero_magic.runner`. The `login_attempts` table
+  remains the durable rate-limit evidence (`app/auth.py::login`).
+- **Status:** **Implemented at prototype scope.** Locked by
+  `tests/test_logging.py` (formatter, whitelist, idempotent setup, real failed
+  login). Still out of scope, and recorded rather than hidden: no collector/SIEM,
+  no alerting, and no retention policy — those belong to the deployment follow-on
+  (PROJECT-KNOWLEDGE.md §10 item 9).
 
 ## A10 (former) — Server-Side Request Forgery (SSRF) — *folded into A01 in the 2025 list*
 - **Risk:** user-supplied URLs or document macros make the server fetch

@@ -561,6 +561,20 @@ class BoardClient:
     def agent_user_id(self): raise NotImplementedError
 
 
+def assigned_agent_id(card) -> str | None:
+    """The person id of the agent a card is assigned to, or None (N-4).
+
+    Only an explicit agent assignment counts. Human assignees and unassigned
+    cards are never picked up by the poll worker; a human (or the in-app launch,
+    or ``--card``) still runs any Ready card explicitly.
+    """
+    assignee = card.get("assignee") or {}
+    if assignee.get("kind") != "agent":
+        return None
+    identifier = assignee.get("identifier")
+    return str(identifier) if identifier is not None else None
+
+
 class LocalBoard(BoardClient):
     """In-process board access (server stopped). Wraps the module's storage helpers."""
 
@@ -573,7 +587,12 @@ class LocalBoard(BoardClient):
 
     def list_ready(self):
         from app import storage
-        return [c for c in storage.cards.values() if c.get("stage") == "Ready"]
+        ready = [c for c in storage.cards.values() if c.get("stage") == "Ready"]
+        if self.agent_user is None:
+            # Operator CLI/test path: an explicit run may take any Ready card.
+            return ready
+        mine = str(self.agent_user.get("person_id"))
+        return [c for c in ready if assigned_agent_id(c) == mine]
 
     def record_run(self, row):
         record_run(row)  # module func: INSERT OR REPLACE by id
@@ -624,6 +643,7 @@ class HttpBoard(BoardClient):
     def __init__(self, base_url, token):
         self.base = base_url.rstrip("/")
         self.token = token
+        self._identity = None
 
     def _request(self, method, path, body=None):
         data = json.dumps(body).encode() if body is not None else None
@@ -642,11 +662,24 @@ class HttpBoard(BoardClient):
         status, data = self._request("GET", f"/api/v1/cards/{card_id}")
         return data if status == 200 else None
 
+    def identity(self):
+        """The agent account behind the token (`/auth/me`), resolved once."""
+        if self._identity is None:
+            status, data = self._request("GET", "/api/v1/auth/me")
+            self._identity = data if status == 200 else {}
+        return self._identity
+
     def list_ready(self):
         status, cards = self._request("GET", "/api/v1/cards")
         if status != 200:
             return []
-        return [c for c in cards if c.get("stage") == "Ready"]
+        person_id = self.identity().get("person_id")
+        if person_id is None:
+            # Fail closed: without a resolved identity the worker must never sweep
+            # every Ready card on the board (N-4).
+            return []
+        return [c for c in cards if c.get("stage") == "Ready"
+                and assigned_agent_id(c) == str(person_id)]
 
     def record_run(self, row):
         body = {k: v for k, v in row.items() if k != "id"}
@@ -684,8 +717,7 @@ class HttpBoard(BoardClient):
         return data.get("runs", []) if status == 200 else []
 
     def agent_user_id(self):
-        status, data = self._request("GET", "/api/v1/auth/me")
-        return data.get("id") if status == 200 else None
+        return self.identity().get("id")
 
 
 # --- orchestration --------------------------------------------------------------

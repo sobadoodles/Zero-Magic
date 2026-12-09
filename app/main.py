@@ -24,6 +24,9 @@ from app.member_profiles import router as member_profiles_router
 from app.users import router as users_router
 from app.notifications import router as notifications_router
 from app.runner_api import router as runner_router
+from app.observability import configure_logging
+
+configure_logging()
 
 
 @asynccontextmanager

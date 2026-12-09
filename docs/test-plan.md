@@ -1,7 +1,7 @@
 # Test plan — Zero Magic (Days 7 and 41)
 
-What is tested, at which level, and where the honest gaps are. Numbers are from 7 Dec 2026:
-**455 backend tests** (zero network, ~160 s) and **5 Playwright browser checks**.
+What is tested, at which level, and where the honest gaps are. Numbers are from 9 Dec 2026:
+**499 backend tests** (zero network, ~185 s) and **7 Playwright browser checks** (2 run in CI).
 
 ## Levels
 
@@ -13,7 +13,8 @@ What is tested, at which level, and where the honest gaps are. Numbers are from 
 | AI write law | `test_assistant_actions.py`, `test_agent_actions.py` | `app/assistant.py` | No board write without an account-bound, expiring preview → approval → idempotent receipt; injection sweeps |
 | Model budget | `test_model_rate_limits.py` | `app/model_limit.py` | Budget charged before the provider call, shared across paid routes, free 4xx |
 | Agent runner | `test_runner.py`, `test_worker.py`, `test_runner_api.py` | `app/runner.py`, `app/worker.py`, `app/runner_api.py` | Orchestration with fakes: no real git/opencode/GitHub. Turn cap, budget/timeout stops, park-on-failure, no re-pick, active-run guard, token scrubbing, inline sandbox policy + `--standalone`, launch authorization (202/403/404/409/503), retry path |
-| End-to-end (browser) | `tests/browser/check_*.py` (5 checks, real Chromium) | the real frontend | Login without JS errors, Me inline reply, nav collapse (+RTL), Team boards create/edit/members/join-code, Agent runs panel + Run button state |
+| End-to-end (browser) | `tests/browser/check_*.py` (7 checks, real Chromium; 2 run in CI) | the real frontend | Login without JS errors, Me inline reply, nav collapse (+RTL), Team boards create/edit/members/join-code, Agent runs panel + Run button state, board switching, boot resilience after a 500 |
+| Security logging | `test_logging.py` | `app/observability.py` | JSON event lines, whitelisted fields (no secrets), login-failure and rate-limit events, agent-stage refusal |
 | Live (manual, scripted) | throwaway cards on the real board + real GitHub | `app/worker.py`, `POST /runner/launch` | Ready → PR → Checks, resume on a human reply, planted-instruction refusal, deny-list A/B with a local canary |
 
 ## Rules the suite must keep
@@ -39,8 +40,9 @@ covered by `test_runner_api.py` launch/resume authorization tests.
 1. **No reviewer agent / per-criterion review / reviewer evals** — deferred by the owner on 7 Dec.
 2. **No generated-client type test** for the frontend contract beyond the CI cache-buster guard
    and the new OpenAPI drift check (see `docs/frontend-api-guide.md`).
-3. **Browser checks are scripts, not CI** — they need a server per port and a fresh DB; wiring
-   them into CI is possible but not done.
+3. **Only two browser checks run in CI** — `check_login_no_js_errors.py` and
+   `check_boot_resilience.py` (one server + fresh DB per port). The other five are local
+   scripts because they need their own fresh DB and a longer live flow.
 4. **No deployment test** beyond the CI Docker image build; Compose-over-HTTPS is unverified
    because no Docker host or public server is available.
 5. **Persian RTL** is partial: the dir toggle exists, names now fold Arabic yeh/kaf to

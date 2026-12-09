@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import storage
 from app.schemas import PersonName, ShortText, require_visible_text
+from app.observability import security_event
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Accounts"])
 COOKIE = "zero_magic_session"
@@ -234,12 +235,15 @@ def login(payload: Credentials, request: Request, response: Response):
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM login_attempts WHERE attempted_at < ?", (now-900,))
         if db.execute("SELECT count(*) FROM login_attempts WHERE scope IN (?,?)", ("ip:"+ip, "user:"+username)).fetchone()[0] >= 20:
+            security_event("auth.login_rate_limited", "login rate limit hit", username=username, ip=ip)
             raise HTTPException(429, "Too many attempts. Wait 15 minutes and try again.")
         row = db.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
         valid = verify_password(payload.password, row["password_hash"] if row else DUMMY_HASH)
         if not row or not valid:
             db.executemany("INSERT INTO login_attempts VALUES (?,?)", [("ip:"+ip,now),("user:"+username,now)])
             db.commit()  # Keep rate-limit evidence even though the HTTP request fails.
+            # No password, no hash, no "user exists": the same generic event either way.
+            security_event("auth.login_failed", "login failed", username=username, ip=ip)
             raise HTTPException(401, "Username or password is incorrect.")
         db.execute("DELETE FROM login_attempts WHERE scope=?", ("user:"+username,))
         issue_session(db, response, row["id"])
@@ -331,6 +335,8 @@ def revoke_token(token_id: int, user=Depends(require_cookie_user)):
         if row["revoked_at"] is not None:
             raise HTTPException(409, "Token already revoked.")
         db.execute("UPDATE api_tokens SET revoked_at=? WHERE id=?", (time.time(), token_id))
+    security_event("auth.token_revoked", "API token revoked",
+                   user_id=user["id"], token_id=token_id)
 
 
 class PasswordChange(BaseModel):

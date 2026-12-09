@@ -27,13 +27,18 @@ A tiny `BoardClient` with two implementations, injected into the runner:
 | Method | `InProcess` (CLI/tests, server stopped) | `Http` (worker, server running) |
 |---|---|---|
 | `get_card(id)` | `storage.cards.get` | `GET /api/v1/cards/{id}` |
-| `list_ready()` | filter `storage.cards` | `GET /api/v1/cards?stage=Ready` |
+| `list_ready()` | filter `storage.cards` (all Ready) | `GET /api/v1/cards`, filtered to this agent's assignment |
 | `claim(id)` | `cards.change_card_stage(Ready→Building)` | `PATCH …/stage` |
 | `complete(id, pr, summary)` | stage→Checks + `add_comment` | `PATCH …/stage` + `POST …/comments` |
 | `record_run(row)` | insert `runner_runs` | `POST /api/v1/runner/runs` |
 
 Existing tests (which pass `card=` and monkeypatch the primitives) stay on `InProcess`;
 new tests exercise `Http` with a mocked transport. `board_writeback()` moves to the client.
+
+**Assignment (N-4, 9 Dec 2026):** the worker no longer sweeps every Ready card. A card
+assigned to an agent (`assignee.kind == "agent"`) is claimable only by that agent's person
+id; unassigned and human-assigned cards need an explicit human run. See
+`agent-runner.md` § Assignment and `tests/test_agent_assignment.py`.
 
 ## New endpoints — `app/runner_api.py` router (`/api/v1/runner`, login-required)
 
@@ -135,10 +140,12 @@ and on push to `master`. Jobs:
   `runner_runs` into `storage.py` init. Fake-`Http` tests; keep the 21 runner tests green.
 - **W2** — `app/worker.py` poll loop + claim-on-Ready + failure visibility; `WORKER_*` env.
   Tests: a tick claims a Ready card, runs a faked `run_card`, and a second tick skips it.
+  (Now assignment-driven — see the N-4 note above.)
 - **W3** — `Dockerfile` + `compose.yaml` (`web` + `worker`, volume, healthcheck, 1 worker).
   Validate with `docker compose config` in CI; the local dev flow stays `uvicorn --reload`.
 - **W4** — `.github/workflows/ci.yml` (pytest + bandit + pip-audit + secret scan + the
-  `?v=` cache-bust guard); protect `master`; add the OWASP rows (A02/A03/A05) to architecture.md.
+  `?v=` cache-bust guard + 2 Playwright checks); protect `master`; add the OWASP rows
+  (A02/A03/A05) to architecture.md.
 - **W5 (stretch)** — per-run container for the agent + `opencode.json` deny-list + a runs
   panel in the board UI.
 

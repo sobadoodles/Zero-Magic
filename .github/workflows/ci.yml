@@ -74,3 +74,34 @@ jobs:
             fi
           fi
           echo "Frontend contract check passed."
+
+  browser-checks:
+    name: Browser check — ${{ matrix.script }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - script: tests/browser/check_login_no_js_errors.py
+            port: 8130
+          - script: tests/browser/check_boot_resilience.py
+            port: 8141
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      # Playwright is a test-only tool, deliberately not in requirements.txt
+      # (runtime pins stay small). Pin it to the version the checks were written on.
+      - run: pip install "playwright==1.65.2"
+      - run: python -m playwright install --with-deps chromium
+      - name: Run ${{ matrix.script }}
+        run: |
+          set -euo pipefail
+          export ZERO_MAGIC_DB="$RUNNER_TEMP/browser-${{ matrix.port }}.sqlite3"
+          python -m uvicorn app.main:app --host 127.0.0.1 --port ${{ matrix.port }} &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          python "${{ matrix.script }}"

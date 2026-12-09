@@ -255,3 +255,25 @@ enabled only while the card is Ready and no run is active). While a run is activ
 reads "Running…"; when the run reaches a terminal state the board reloads so the card's stage
 moves to `Checks` (or `Building` on failure) without a manual refresh. Cache-buster bumped in
 the same commit, per the frontend law.
+
+## Assignment (9 Dec 2026, reviewer N-4)
+
+**Problem:** the poll worker claimed *every* Ready card, so a human could not tell it which
+work to pick up. Cards also had no way to express "this one is for the runner".
+
+**Decision:** a card assigned to an agent account is stamped
+`assignee = {"kind": "agent", "identifier": "<person id>"}` (a human assignee keeps
+`kind: "human"`). `app/team.py::assign_person` decides the kind from `users.is_agent`.
+The poll worker then claims only Ready cards whose assignee is **its own** person id
+(`app/runner.py::assigned_agent_id`), resolved from `/auth/me` at first use:
+
+- `HttpBoard.list_ready()` — the poll worker — filters to its own agent assignment and
+  **fails closed** (returns nothing) if the identity cannot be resolved.
+- `LocalBoard.list_ready()` with no `agent_user` is the operator CLI; an explicit run may
+  still take any Ready card.
+- `POST /runner/launch` and `worker --card <id>` are explicit human actions and deliberately
+  ignore the assignment, so a human can always override.
+
+Unassigned cards are **not** picked up automatically. That is the point of assignment: a
+human either assigns the card to the agent or triggers the run. Locked by
+`tests/test_agent_assignment.py`.

@@ -42,8 +42,9 @@ python -m pytest tests/test_cards.py -q      # single file (same for -k selector
   Working env lives only in `.venv`; don't assume a fresh `pip install -r` reproduces
   the transitive closure exactly (a lockfile is not committed).
 - No lint/format/typecheck tooling is configured and there are no git hooks. CI **does**
-  exist: `.github/workflows/ci.yml` runs pytest, bandit, pip-audit, gitleaks and the
-  frontend contract guard on every push/PR.
+  exist: `.github/workflows/ci.yml` runs pytest, bandit, pip-audit, gitleaks, the
+  frontend contract guard, and two Playwright checks (login JS errors + boot
+  resilience) on every push/PR.
 
 ## Environment
 

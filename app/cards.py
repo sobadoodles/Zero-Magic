@@ -14,6 +14,7 @@ from app.schemas import (
     CommentCreate,
     CommentRead,
 )
+from app.observability import security_event
 
 router = APIRouter(prefix="/api/v1/cards", tags=["Cards"], dependencies=[Depends(require_user)])
 
@@ -279,6 +280,8 @@ def change_card_stage(card_id: int, payload: CardStageUpdate, user=Depends(requi
     # account (the runner's token) may build and hand off, but never pass its own
     # work — no matter which stage it starts from.
     if user.get("is_agent") and requested_stage in ("Validation", "Done"):
+        security_event("card.stage_refused", "agent tried to validate its own work",
+                       user_id=user.get("id"), card_id=card_id, stage=requested_stage)
         raise HTTPException(status_code=403,
                             detail="Agent accounts cannot move a card into Validation or Done. A human must review it.")
     refusal = transition_error(card, requested_stage, stage_of=_stage_of)
