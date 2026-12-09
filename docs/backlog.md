@@ -5,7 +5,7 @@
 questions you must be able to answer cold at the end of the day (defense prep,
 rubric: Explainability 20 pts). If something moves, it moves here first.
 
-Last update: 9 Dec 2026, reviewer round 2 (P0 security batch).
+Last update: 9 Dec 2026, reviewer round 2 (P0 security + P1 input correctness).
 
 ---
 
@@ -38,8 +38,19 @@ Last update: 9 Dec 2026, reviewer round 2 (P0 security batch).
 | N-5 runner account was an admin | Fixed | `scripts/provision_runner_agent.py` creates/converts a **non-admin agent**, seeds its token, and grants board membership. The live `runner-bot` was converted on 9 Dec (id 5, boards 1–2); new boards need `--board-id`. |
 | N-3 runner built against `master` (one commit) | Partly | `_default_base()` now follows `origin/HEAD` (or `RUNNER_BASE`); **still needs a real main branch**: merge the feature branches and set the GitHub default. |
 | N-4 cards cannot be assigned to an agent | Open | worker still takes every Ready card; design in `docs/specs/agent-runner.md` pending |
-| N-6 garbled PR text | Open | set `PYTHONIOENCODING=utf-8` for the agent; unproven cause |
+| N-6 garbled PR text | Fixed (unproven in a live PR) | agent env now forces `PYTHONIOENCODING=utf-8` / `PYTHONUTF8=1` (`app/runner.py::agent_env`), locked by `tests/test_runner.py`. Root cause is the Windows legacy code page; verify on the next live run. |
 | plan-coverage overclaims (three-tier ✅) | Fixed | row 23 is 🟡 "decided, not built" |
+
+### P1 — input correctness (same round)
+
+| Bug | Status | Where |
+|---|---|---|
+| BUG-2 card text uncapped | Fixed | `app/schemas.py`: title 200, goal 2000, criterion 500 (max 12), scope 1500; `tests/test_input_validation.py` |
+| BUG-3/9/10 invisible-only text | Fixed | one rule in `app/schemas.py` (`U+3164`, `U+2800`, `U+115F`, `U+034F`, zero-width/bidi …) applied to titles, passwords (`Credentials.password`) and PRD content |
+| BUG-4 Arabic/Persian name duplicates | Fixed | `PersonName` folds yeh/kaf via the same table as `normalize_for_search`; `app/team.py`, `app/auth.py` |
+| BUG-11 unbounded single skill | Fixed | `ShortText` (60 chars) in `app/team.py` and `app/member_profiles.py` |
+| BUG-12 expired preview stuck `pending` | Fixed | `app/assistant.py::public_proposal` derives `expired` |
+| A10 lone surrogate → 500 | Fixed | schema `reject_surrogates` + `UnicodeEncodeError → 422` backstop in `app/main.py` |
 
 
 
@@ -112,13 +123,15 @@ Last update: 9 Dec 2026, reviewer round 2 (P0 security batch).
       Still to prove: each catches a planted problem of its kind on the board.
 - [ ] **Cards gated by owner** (BUG-1/8 — your decision, still no code) +
       `docs/auth-model.md` flip from "by design" to gated.
-- [ ] Quick validation bugs: BUG-2 (card max_length), BUG-9/10 (invisible-char
-      passwords & briefs — `require_visible_text` exists), BUG-11 (per-skill cap),
-      BUG-12 (expired preview stuck `pending`).
-- [ ] Persian pair: BUG-4 (name normalisation, reuse `normalize_for_search`),
-      BUG-5 (RTL: `dir="auto"`, Vazirmatn).
-- [ ] Hygiene batch: generic import-failure reason (server-path leak), `/docs` off
-      outside dev, scrypt cost raise, lone-surrogate 422.
+- [x] Quick validation bugs: BUG-2 (card field caps), BUG-3/9/10 (invisible-only
+      text in titles, passwords & briefs), BUG-11 (per-skill cap), BUG-12
+      (expired preview now reports `expired`) — `tests/test_input_validation.py`.
+- [x] Persian BUG-4 (name normalisation: Arabic yeh/kaf → ی/ک, shared with
+      `normalize_for_search`). BUG-5 (RTL Vazirmatn + full sweep) still open.
+- [x] Lone-surrogate **422** (schema rejection + a `UnicodeEncodeError` backstop):
+      `tests/test_input_validation.py`; A10 updated.
+- [ ] Hygiene remainder: generic import-failure reason (server-path leak), `/docs`
+      off outside dev, scrypt cost raise.
 - [ ] architecture.md OWASP checklist → 2025 list + A10 row + fix remaining claims.
 - [ ] Root guides → one `README.md`; spec-before-code habit going forward.
 - [ ] **Environments spec** `docs/specs/environments.md` (join link + owner-approved

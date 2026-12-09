@@ -148,10 +148,16 @@ def fingerprint(data):
     return hashlib.sha256(serialized.encode()).hexdigest()
 
 
-def public_proposal(record):
+def public_proposal(record, now=None):
+    # BUG-12: a preview that timed out is no longer "pending" — saying so made
+    # the UI offer a Confirm that could only ever 409. Report the derived status.
+    now = time.time() if now is None else now
+    status = record["status"]
+    if status == "pending" and record["expires"] < now:
+        status = "expired"
     return {
         "id": record["id"], "kind": record["kind"],
-        "status": record["status"], "data": deepcopy(record["data"]),
+        "status": status, "data": deepcopy(record["data"]),
         "expires_at": datetime.fromtimestamp(record["expires"], timezone.utc).isoformat(),
     }
 

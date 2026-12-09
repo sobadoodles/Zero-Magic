@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import storage
 from app.auth import require_user, require_admin
-from app.schemas import NonBlankText
+from app.schemas import PersonName, SafeText, ShortText
 
 
 router = APIRouter(prefix="/api/v1", tags=["People"], dependencies=[Depends(require_user)])
@@ -17,14 +17,14 @@ people = storage.people
 class PersonInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: NonBlankText = Field(max_length=100)
-    skills: list[NonBlankText] = Field(default_factory=list, max_length=30)
-    responsibility: str = Field(default="", max_length=2000)
+    name: PersonName
+    skills: list[ShortText] = Field(default_factory=list, max_length=30)
+    responsibility: SafeText = Field(default="", max_length=2000)
     # Profile fields (decided 1 Dec 2026): short title, one contact string
     # teammates may see, a free-text status and an away switch. All optional.
-    job_title: str = Field(default="", max_length=60)
-    contact: str = Field(default="", max_length=120)
-    status: str = Field(default="", max_length=140)
+    job_title: SafeText = Field(default="", max_length=60)
+    contact: SafeText = Field(default="", max_length=120)
+    status: SafeText = Field(default="", max_length=140)
     away: bool = False
     # Generated-avatar policy: the person picks one of the eight palette
     # colors from design.md (empty = default accent ground). No image uploads.
@@ -39,6 +39,11 @@ class ScopedSkills(BaseModel):
 
 
 class PersonRead(PersonInput):
+    # Read model: stored rows are returned as-is. Input caps (per-skill length,
+    # name folding) must never make an old record unserialisable.
+    name: str
+    skills: list[str] = Field(default_factory=list)
+    responsibility: str = ""
     id: int
     has_login: bool = False
     username: str = ""

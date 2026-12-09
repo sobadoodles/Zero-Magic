@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import storage
 from app.auth import require_user
-from app.schemas import NonBlankText
+from app.schemas import SafeText, ShortText
 
 router = APIRouter(prefix="/api/v1", tags=["Member profiles"],
                    dependencies=[Depends(require_user)])
@@ -39,8 +39,8 @@ PROJECT = "project"
 class MemberSkillsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    skills: list[NonBlankText] = Field(default_factory=list, max_length=30)
-    responsibility: str = Field(default="", max_length=2000)
+    skills: list[ShortText] = Field(default_factory=list, max_length=30)
+    responsibility: SafeText = Field(default="", max_length=2000)
 
 
 def _scope_id(value):

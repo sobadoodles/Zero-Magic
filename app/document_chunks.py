@@ -81,11 +81,11 @@ def chunk_document(source_name, extracted):
     return chunks
 
 def normalize_for_search(text):
-    # Normalize Arabic yeh and kaf to their Persian forms.
-    translations = {
-        0x064A: "\u06cc",  # ي → ی
-        0x0643: "\u06a9",  # ك → ک
-    }
+    from app.schemas import ARABIC_TO_PERSIAN
+
+    # Normalize Arabic yeh and kaf to their Persian forms (one shared table,
+    # so search and person-name folding cannot drift apart).
+    translations = dict(ARABIC_TO_PERSIAN)
 
     # Normalize Arabic-Indic and Persian digits to 0–9.
     for digit in range(10):

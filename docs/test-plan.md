@@ -43,10 +43,12 @@ covered by `test_runner_api.py` launch/resume authorization tests.
    them into CI is possible but not done.
 4. **No deployment test** beyond the CI Docker image build; Compose-over-HTTPS is unverified
    because no Docker host or public server is available.
-5. **Persian RTL** is partial: the dir toggle exists and the nav-collapse check covers RTL layout,
-   but BUG-4 (name normalisation) and BUG-5 (Vazirmatn/font + full sweep) are open.
-6. Remaining small bugs: BUG-2 (card max_length), BUG-9/10 (invisible-char passwords/briefs),
-   BUG-11 (per-skill cap), BUG-12 (expired preview stuck pending) — listed in `docs/backlog.md`.
+5. **Persian RTL** is partial: the dir toggle exists, names now fold Arabic yeh/kaf to
+   Persian (BUG-4), and the nav-collapse check covers RTL layout, but BUG-5
+   (Vazirmatn/font + full sweep) is open.
+6. Remaining small bugs: BUG-2/3/9/10/11/12 and the lone-surrogate-500 are fixed and
+   locked by `tests/test_input_validation.py`; the rest of the hygiene batch
+   (raw import-error text, `/docs` outside dev, scrypt cost) is in `docs/backlog.md`.
 
 ## Bug reports (Day 7 asks for three; these are real, with the fix that proved them)
 

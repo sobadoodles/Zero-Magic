@@ -424,6 +424,13 @@ def test_agent_env_carries_git_identity_so_self_commits_are_attributed(monkeypat
     assert env["GIT_COMMITTER_EMAIL"] == env["GIT_AUTHOR_EMAIL"]
 
 
+def test_agent_env_forces_utf8_for_agent_output(monkeypatch):
+    """N-6: a legacy Windows code page garbled Persian text in PR bodies."""
+    env = runner.agent_env()
+    assert env["PYTHONIOENCODING"] == "utf-8"
+    assert env["PYTHONUTF8"] == "1"
+
+
 def test_commit_and_push_success_pushes_via_token_url(monkeypatch):
     calls = []
     def ok(*a, **k):

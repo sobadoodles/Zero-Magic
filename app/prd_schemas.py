@@ -4,8 +4,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Annotated
-from pydantic import StringConstraints
-from app.schemas import NonBlankText, CardCreate
+from pydantic import AfterValidator, StringConstraints
+from app.schemas import (
+    CardCreate,
+    Criterion,
+    NonBlankText,
+    SafeText,
+    require_visible_text,
+)
 
 DraftKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 PassageKey = Annotated[str, StringConstraints(pattern=r"^P(?:[1-9]|[1-3][0-9]|40)$")]
@@ -15,8 +21,13 @@ class PRDInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     project_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
     title: NonBlankText = Field(max_length=150)
-    content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=80, max_length=18000)]
-    source_name: str = Field(default="Pasted brief", max_length=150)
+    # 80 invisible fillers used to satisfy min_length while reading as blank.
+    content: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=80, max_length=18000),
+        AfterValidator(require_visible_text),
+    ]
+    source_name: SafeText = Field(default="Pasted brief", max_length=150)
 
 
 class PRDUpdate(PRDInput):
@@ -27,8 +38,8 @@ class CardDraft(CardCreate):
     key: DraftKey
     title: NonBlankText = Field(max_length=200)
     goal: NonBlankText = Field(max_length=2000)
-    acceptance_criteria: list[NonBlankText] = Field(min_length=1, max_length=8)
-    out_of_scope: str = Field(default="", max_length=1500)
+    acceptance_criteria: list[Criterion] = Field(min_length=1, max_length=8)
+    out_of_scope: SafeText = Field(default="", max_length=1500)
     depends_on: list[DraftKey] = Field(default_factory=list, max_length=11)
     # Which numbered brief passages this card is based on (P1..P40); [] when none apply.
     source_passages: list[PassageKey] = Field(default_factory=list, max_length=6)

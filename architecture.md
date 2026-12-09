@@ -590,18 +590,21 @@ requires documented limitations.
   + `restore()`, see A08), then either re-raises or maps to a safe status. An unexpected
   provider error returns a plain **500 with no stack, keys, or internals** in the body;
   a malformed/deeply-nested JSON body is a **400**; an oversized/unknown id is **404**;
-  invalid payloads are **422**. **Recorded gaps (open — backlog hygiene batch):**
-  (1) a failed document import stores the *raw* exception text on the record and returns
-  it in `GET /knowledge`, which leaked a server filesystem path — the fix is to store a
-  generic reason for callers and log the detail server-side; (2) a lone UTF-16 surrogate
-  in a title returns **500 instead of 422** (it rolls back cleanly, so it fails closed,
-  but the status is wrong); (3) `/docs`, `/redoc`, `/openapi.json` are open to anonymous
-  visitors (also the A02/A05 misconfiguration item) — turn them off outside dev.
+  invalid payloads are **422**. Text is validated in one place (`app/schemas.py`):
+  invisible-only strings, over-long fields and lone UTF-16 surrogates are refused
+  before storage, and a surrogate that slips past a schema is caught by a
+  `UnicodeEncodeError → 422` handler instead of becoming a 500. **Recorded gaps
+  (open — backlog hygiene batch):** (1) a failed document import stores the *raw*
+  exception text on the record and returns it in `GET /knowledge`, which leaked a
+  server filesystem path — the fix is to store a generic reason for callers and
+  log the detail server-side; (2) `/docs`, `/redoc`, `/openapi.json` are open to
+  anonymous visitors (also the A02/A05 misconfiguration item) — turn them off
+  outside dev.
 - **Status:** **Mitigated (prototype scope).** Fail-closed behaviour and clean rollback
   are enforced and tested (`test_batch_rolls_back_on_disk_failure`, `::test_card_batch_rolls_back`,
-  `::test_assignment_batch_rolls_back`, the 400/404/422 cases); the error-text leak,
-  surrogate-422, and `/docs`-off items are tracked follow-ups — a generic-error test will
-  land with each fix.
+  `::test_assignment_batch_rolls_back`, the 400/404/422 cases); `tests/test_input_validation.py`
+  covers the surrogate-422 and invisible/over-long text cases; the error-text leak
+  and `/docs`-off items are tracked follow-ups.
 
 ---
 

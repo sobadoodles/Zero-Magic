@@ -36,6 +36,18 @@ async def lifespan(application):
 
 
 app = FastAPI(title="Zero Magic API", lifespan=lifespan)
+
+
+@app.exception_handler(UnicodeEncodeError)
+async def reject_unencodable_text(request: Request, exc: UnicodeEncodeError):
+    """A lone UTF-16 surrogate survives JSON decoding but not UTF-8 encoding.
+
+    Schema validators catch the documented text fields; this is the backstop so
+    any other path (a payload field we did not anticipate) still answers 422
+    instead of leaking a 500 from the storage encoder (OWASP A10).
+    """
+    return JSONResponse({"detail": "Text contains an unsupported character."}, status_code=422)
+
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=[
     host.strip() for host in os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if host.strip()
 ])

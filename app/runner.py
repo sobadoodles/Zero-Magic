@@ -171,6 +171,10 @@ def agent_env() -> dict:
     env = sanitized_env()
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps(agent_policy())
     env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
+    # N-6: Windows inherits a legacy code page, so the agent's Python/tools wrote
+    # garbled (mojibake) Persian text into PR bodies. Force UTF-8 end to end.
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
     env.update(_git_identity_env())  # an agent that commits gets the runner identity, not the operator's
     return env
 

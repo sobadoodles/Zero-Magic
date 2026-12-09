@@ -8,10 +8,10 @@ import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app import storage
-from app.schemas import NonBlankText
+from app.schemas import PersonName, ShortText, require_visible_text
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Accounts"])
 COOKIE = "zero_magic_session"
@@ -24,10 +24,17 @@ class Credentials(BaseModel):
     username: str = Field(min_length=3, max_length=40)
     password: str = Field(min_length=12, max_length=128)
 
+    @field_validator("password")
+    @classmethod
+    def password_is_visible(cls, value):
+        # A 12-character password made only of zero-width fillers cannot be
+        # typed back, and a lone surrogate would 500 the hash/save path.
+        return require_visible_text(value)
+
 
 class Setup(Credentials):
     person_id: int | None = Field(default=None, ge=1, strict=True)
-    name: str = Field(min_length=1, max_length=100)
+    name: PersonName
 
 
 class AcceptInvite(Credentials):
@@ -44,9 +51,9 @@ class Register(Credentials):
     member account (mirroring what an owner-invite + accept pair achieve), so a
     registered teammate is immediately present in `/people` and the `@handle`
     directory. Always `is_admin = 0` — registration can never mint an owner."""
-    name: NonBlankText = Field(max_length=100)
+    name: PersonName
     avatar_color: str = Field(default="", pattern="^(indigo|blue|teal|green|amber|orange|pink|purple)?$")
-    skills: list[NonBlankText] = Field(default_factory=list, max_length=30)
+    skills: list[ShortText] = Field(default_factory=list, max_length=30)
     responsibility: str = Field(default="", max_length=2000)
     join_code: str | None = Field(default=None, min_length=10, max_length=120)
 
