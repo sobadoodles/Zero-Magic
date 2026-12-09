@@ -156,3 +156,77 @@ def list_runs(card_id: int | None = Query(default=None), user=Depends(require_us
                 f"SELECT * FROM runner_runs WHERE card_id IN ({marks}) "  # nosec B608
                 "ORDER BY created_at DESC LIMIT 50", ids).fetchall()
     return {"runs": [_view(dict(r), bool(user["is_admin"])) for r in rows]}
+
+
+# --- advisory reviewer (Days 42-44) -------------------------------------------
+# See docs/specs/reviewer-agent.md. Spending model quota is an owner action
+# (like /launch); reading the findings is board-scoped for every member.
+
+class ReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    card_id: int
+
+
+_review_lock = threading.Lock()
+_reviewing: set[int] = set()
+
+
+def _review_in_thread(card_id: int, card: dict, user: dict) -> None:
+    import logging
+    from app import reviewer
+    try:
+        reviewer.review_card(card, user)
+    except reviewer.ReviewError as error:
+        logging.getLogger("zero_magic.reviewer").warning(
+            "reviewer stopped: card %s (%s): %s", card_id, error.kind, error)
+    except Exception:
+        logging.getLogger("zero_magic.reviewer").exception(
+            "reviewer crashed: card %s", card_id)
+    finally:
+        with _review_lock:
+            _reviewing.discard(card_id)
+
+
+@router.post("/review", status_code=status.HTTP_202_ACCEPTED)
+def start_review(payload: ReviewIn, user=Depends(require_user)):
+    """Start one advisory review for a Checks/Validation card (admin only).
+
+    Returns immediately; the review row appears under GET /reviews. It never
+    moves the card - a human still decides in the validation screen.
+    """
+    from app import reviewer
+    card = _card_on_caller_board(payload.card_id, user)
+    if not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="Only a workspace owner can start a review.")
+    if card.get("stage") not in ("Checks", "Validation"):
+        raise HTTPException(status_code=409,
+                            detail=f"Move the card to Checks first (it is in {card.get('stage')}).")
+    if reviewer.latest_builder_run(payload.card_id) is None:
+        raise HTTPException(status_code=409,
+                            detail="This card has no finished agent run with a pull request to review.")
+    with _review_lock:
+        if payload.card_id in _reviewing:
+            raise HTTPException(status_code=409, detail="A review is already running for this card.")
+        _reviewing.add(payload.card_id)
+    threading.Thread(target=_review_in_thread, args=(payload.card_id, card, user),
+                     daemon=True).start()
+    return {"card_id": payload.card_id, "status": "running",
+            "detail": "Review started. The findings appear here when it finishes."}
+
+
+@router.get("/reviews")
+def list_reviews(card_id: int | None = Query(default=None), user=Depends(require_user)):
+    from app import reviewer
+    if card_id is not None:
+        _card_on_caller_board(card_id, user)
+        reviews = reviewer.get_reviews(card_id)
+        visible = {card_id}
+    else:
+        ids = [c["id"] for c in storage.cards.values()
+               if c.get("board_id") == board_for_write(user)]
+        reviews = reviewer.get_reviews(board_card_ids=ids)
+        visible = set(ids)
+    with _review_lock:
+        reviewing = sorted(_reviewing & visible)
+    return {"reviews": reviews, "reviewing": reviewing}

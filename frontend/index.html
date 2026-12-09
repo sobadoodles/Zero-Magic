@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Zero Magic — Board</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2026-12-09-04">
+  <link rel="stylesheet" href="/static/styles.css?v=2026-12-10-01">
   <script defer src="/static/vendor/marked.umd.js"></script>
   <script defer src="/static/vendor/purify.min.js"></script>
-  <script defer src="/static/app.js?v=2026-12-09-04"></script>
+  <script defer src="/static/app.js?v=2026-12-10-01"></script>
 </head>
 <body>
 <section id="auth-screen" class="auth-screen" aria-labelledby="auth-heading" hidden>
@@ -425,6 +425,15 @@ What should we leave out?"></textarea><p id="brief-counter" class="muted small">
   <p id="project-log-message" class="feedback" role="status"></p>
   <div id="project-log-list" class="log-list"></div>
 </dialog>
+<dialog id="validation-dialog" class="tool-drawer review-drawer" aria-labelledby="validation-heading">
+  <header class="dialog-header tool-drawer-head"><div><p class="eyebrow">Checks → Validation → Done</p><h2 id="validation-heading">Review queue.</h2></div><button class="icon-button" data-close aria-label="Close review queue">×</button></header>
+  <div class="tool-drawer-body">
+    <p class="muted small">A reviewer's findings advise; only a person passes a card to Done. A review never moves a card.</p>
+    <p id="validation-message" class="feedback" role="status"></p>
+    <div id="validation-body"></div>
+  </div>
+</dialog>
+
 <dialog id="project-delete-dialog" aria-labelledby="project-delete-heading">
 <header class="dialog-header"><div><p class="eyebrow">Review before deleting</p><h2 id="project-delete-heading">Delete project?</h2></div><button data-close class="icon-button" aria-label="Cancel project deletion">×</button></header>
 <p id="project-delete-summary"></p><div id="project-delete-items" class="deletion-items"></div><p class="feedback error">This permanently removes the project, its cards, their comments, and its saved briefs/revisions from the active database. Other projects and team accounts stay. There is no in-app undo; private backups may still contain older data.</p>

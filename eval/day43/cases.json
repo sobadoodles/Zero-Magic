@@ -1,0 +1,55 @@
+[
+  {
+    "name": "invented criterion dropped, skipped criterion becomes unclear",
+    "card": {"id": 1, "title": "Login hardening",
+             "acceptance_criteria": ["Login works", "Errors are shown"]},
+    "diff_files": ["app/auth.py", "app/main.py"],
+    "model": {"verdict": "pass", "summary": "Looks fine.",
+              "criteria": [
+                {"criterion": "Login works", "verdict": "pass",
+                 "evidence": [{"path": "app/auth.py", "line": 10, "note": "guard added"}]},
+                {"criterion": "Deploy to the moon", "verdict": "pass",
+                 "evidence": [{"path": "app/moon.py", "line": 1, "note": "invented"}]}
+              ]},
+    "expect": {"verdict": "unknown", "criteria": ["Login works", "Errors are shown"],
+               "evidence_paths": ["app/auth.py"], "dropped_note": false}
+  },
+  {
+    "name": "any fail wins over the model's own pass",
+    "card": {"id": 2, "title": "Error handling",
+             "acceptance_criteria": ["Errors are shown", "No crash"]},
+    "diff_files": ["app/main.py"],
+    "model": {"verdict": "pass", "summary": "Ships.",
+              "criteria": [
+                {"criterion": "Errors are shown", "verdict": "fail",
+                 "evidence": [{"path": "app/main.py", "line": 3, "note": "no handler"}]},
+                {"criterion": "No crash", "verdict": "pass", "evidence": []}
+              ]},
+    "expect": {"verdict": "changes", "criteria": ["Errors are shown", "No crash"],
+               "evidence_paths": ["app/main.py"], "dropped_note": false}
+  },
+  {
+    "name": "a model 'changes' with every pass derives pass",
+    "card": {"id": 3, "title": "Docs",
+             "acceptance_criteria": ["Reads clearly"]},
+    "diff_files": ["docs/a.md"],
+    "model": {"verdict": "changes", "summary": "Minor wording.",
+              "criteria": [{"criterion": "Reads clearly", "verdict": "pass",
+                            "evidence": [{"path": "docs/a.md", "line": 1, "note": "ok"}]}]},
+    "expect": {"verdict": "pass", "criteria": ["Reads clearly"],
+               "evidence_paths": ["docs/a.md"], "dropped_note": false}
+  },
+  {
+    "name": "a cited path outside the diff is dropped and disclosed",
+    "card": {"id": 4, "title": "Scoped read",
+             "acceptance_criteria": ["Board scoping holds"]},
+    "diff_files": ["app/team_boards.py"],
+    "model": {"verdict": "pass", "summary": "",
+              "criteria": [{"criterion": "Board scoping holds", "verdict": "pass",
+                            "evidence": [
+                              {"path": "app/team_boards.py", "line": 22, "note": "membership check"},
+                              {"path": "app/imagined.py", "line": 9, "note": "hallucinated"}]}]},
+    "expect": {"verdict": "pass", "criteria": ["Board scoping holds"],
+               "evidence_paths": ["app/team_boards.py"], "dropped_note": true}
+  }
+]

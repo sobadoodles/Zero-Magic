@@ -301,6 +301,13 @@ requires documented limitations.
   non-`Ready` card or an already-active run gets 409, and an unconfigured server
   gets 503 (`tests/test_runner_api.py::test_launch_is_admin_only` and the five
   sibling launch tests).
+  The advisory reviewer follows the same shape: `POST /api/v1/runner/review` is
+  **admin-only** (it spends a model call), `GET /api/v1/runner/reviews` is
+  board-scoped for every member, and another board's card is 404, never 403
+  (`tests/test_reviewer.py::test_review_is_admin_only_and_unknown_cards_are_404`,
+  `::test_reviews_are_board_scoped`). The review itself can never move a card:
+  Pass/Send back stay the existing `PATCH /cards/{id}/stage`, which still
+  refuses an agent account Validation/Done (N-2).
   **Board-level privacy (2026-12-09):** membership now decides access to board
   content and a persisted `board_selections` row decides what the views show.
   Every card route resolves through `_scoped_card` (`app/cards.py`) and every
@@ -394,6 +401,10 @@ requires documented limitations.
   `OPENCODE_CONFIG_CONTENT` with project config disabled, and `--standalone` so
   the CLI cannot fall back to a background service that never saw that env
   (`app/runner.py::agent_policy`, `agent_env`, `run_agent`).
+  (5) **Reviewer**: the card text and the PR diff are fenced as untrusted data
+  in the reviewer prompt, the model gets no tools and no board write path, and
+  its verdict is advisory-only (`app/reviewer.py::build_review_prompt`,
+  `tests/test_reviewer.py::test_prompt_fences_the_card_and_diff_as_untrusted_data`).
 - **Status:** **Fixed** for (1)-(3); for (4) **mitigated with a recorded residual**:
   a live planted-instruction card was refused (canary silent, `master` untouched),
   a direct `curl` probe is denied only with `--standalone`, and a `python -c urllib`

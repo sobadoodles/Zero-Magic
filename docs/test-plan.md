@@ -1,7 +1,7 @@
 # Test plan — Zero Magic (Days 7 and 41)
 
-What is tested, at which level, and where the honest gaps are. Numbers are from 9 Dec 2026:
-**499 backend tests** (zero network, ~185 s) and **7 Playwright browser checks** (2 run in CI).
+What is tested, at which level, and where the honest gaps are. Numbers are from 10 Dec 2026:
+**521 backend tests** (zero network, ~200 s) and **9 Playwright browser checks** (2 run in CI).
 
 ## Levels
 
@@ -13,7 +13,8 @@ What is tested, at which level, and where the honest gaps are. Numbers are from 
 | AI write law | `test_assistant_actions.py`, `test_agent_actions.py` | `app/assistant.py` | No board write without an account-bound, expiring preview → approval → idempotent receipt; injection sweeps |
 | Model budget | `test_model_rate_limits.py` | `app/model_limit.py` | Budget charged before the provider call, shared across paid routes, free 4xx |
 | Agent runner | `test_runner.py`, `test_worker.py`, `test_runner_api.py` | `app/runner.py`, `app/worker.py`, `app/runner_api.py` | Orchestration with fakes: no real git/opencode/GitHub. Turn cap, budget/timeout stops, park-on-failure, no re-pick, active-run guard, token scrubbing, inline sandbox policy + `--standalone`, launch authorization (202/403/404/409/503), retry path |
-| End-to-end (browser) | `tests/browser/check_*.py` (8 checks, real Chromium; 2 run in CI) | the real frontend | Login without JS errors, Me inline reply, nav collapse (+RTL), Team boards create/edit/members/join-code, Agent runs panel + Run button state, board switching, personal triage pin+priority, boot resilience after a 500 |
+| End-to-end (browser) | `tests/browser/check_*.py` (9 checks, real Chromium; 2 run in CI) | the real frontend | Login without JS errors, Me inline reply, nav collapse (+RTL), Team boards create/edit/members/join-code, Agent runs panel + Run button state, board switching, personal triage pin+priority, the review queue's pass/send-back decision, boot resilience after a 500 |
+| Reviewer agent | `test_reviewer.py` + `eval/day43` | `app/reviewer.py` | Per-criterion assembly, invented-criterion rejection, derived verdict, evidence bounded to the diff, CI aggregation (unknown never reads as green), admin-only trigger, board-scoped reads, reviewer comment identity |
 | Security logging | `test_logging.py` | `app/observability.py` | JSON event lines, whitelisted fields (no secrets), login-failure and rate-limit events, agent-stage refusal |
 | Live (manual, scripted) | throwaway cards on the real board + real GitHub | `app/worker.py`, `POST /runner/launch` | Ready → PR → Checks, resume on a human reply, planted-instruction refusal, deny-list A/B with a local canary |
 
@@ -30,18 +31,22 @@ What is tested, at which level, and where the honest gaps are. Numbers are from 
 
 Spec → Ready: covered by card create/edit/validation tests and the spec docs.
 Ready → Building → Checks: covered by the runner fakes **and** by live runs with real PRs.
-Checks → Validation → Done: **manual** — there is no reviewer agent and no validation screen yet
-(deliberately deferred); the stage machine and the human merge on GitHub are the control.
+Checks → Validation → Done: the **advisory reviewer** (`app/reviewer.py`) and the **review
+queue** now cover this leg: per-criterion findings, CI status, and the human Pass/Send-back
+decision with a note. The reviewer never moves a card and is never a gate; the stage machine
+and the human merge on GitHub remain the control.
 Conversation loop: covered by a fake-based resume test and a live resume; UI-triggered resume is
 covered by `test_runner_api.py` launch/resume authorization tests.
 
 ## Known gaps (filed, not hidden)
 
-1. **No reviewer agent / per-criterion review / reviewer evals** — deferred by the owner on 7 Dec.
+1. **Reviewer evals are structural only** – the Day-43 eval measures the reviewer's contract
+   (coverage, invented-criterion rejection, derived verdict, bounded evidence), not model
+   quality; a model-quality eval needs live provider runs. The review is advisory until then.
 2. **No generated-client type test** for the frontend contract beyond the CI cache-buster guard
    and the new OpenAPI drift check (see `docs/frontend-api-guide.md`).
 3. **Only two browser checks run in CI** — `check_login_no_js_errors.py` and
-   `check_boot_resilience.py` (one server + fresh DB per port). The other five are local
+   `check_boot_resilience.py` (one server + fresh DB per port). The other seven are local
    scripts because they need their own fresh DB and a longer live flow.
 4. **No deployment test** beyond the CI Docker image build; Compose-over-HTTPS is unverified
    because no Docker host or public server is available.

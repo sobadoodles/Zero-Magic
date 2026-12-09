@@ -17,13 +17,14 @@ by the 288-test offline suite; the shapes are from the live OpenAPI (`/openapi.j
 | **Proposal** | `{id:uuid, kind: cards\|assignments\|delete_project\|actions, status: pending\|confirmed\|cancelled\|superseded\|expired, data, expires_at}` | THE core UI object — see §3 |
 | **Account/session** | cookie `zero_magic_session`, 30 days, HttpOnly SameSite=strict | setup-once owner; one-use 48h invitations; roles: owner (`is_admin`) vs member |
 
-## 2. Endpoint map (55 operations; auth via session cookie or `Authorization: Bearer`; every non-`/auth` route 401s anonymous)
+## 2. Endpoint map (auth via session cookie or `Authorization: Bearer`; every non-`/auth` route 401s anonymous)
 
 ```
 Accounts    GET /auth/status · POST /auth/setup · POST /auth/login · POST /auth/logout
             GET /auth/me · POST /auth/invitations (admin) · POST /auth/invitation · POST /auth/accept-invite
 Cards       POST/GET /cards · GET/PATCH/DELETE /cards/{id} · PATCH /cards/{id}/stage
             POST/GET /cards/{id}/comments · PATCH /cards/{id}/assignee
+            GET /cards/user-state · PATCH /cards/{id}/user-state
 People      GET/POST /people · PUT /people/{id}
 Projects    GET/POST /projects · PUT /projects/{id}
             POST /projects/{id}/deletion-preview · POST /projects/deletions/{token}/confirm|cancel
@@ -36,7 +37,10 @@ Knowledge   GET/POST /knowledge · GET/PUT/DELETE /knowledge/{source} · POST /k
 Boards      GET /boards · GET/POST /boards/{id}/documents · POST /boards/{id}/ask
 Assistant   POST /assistant/chat · POST /assistant/agent
             POST /assistant/proposals/{id}/confirm · …/cancel
+Runner      GET/POST /runner/runs · POST /runner/launch · POST /runner/review · GET /runner/reviews
 ```
+
+The exact operation list (and any count) drifts with each feature; `/docs` is the source of truth.
 
 ## 3. The AI's eight capabilities (and what the UI must render for each)
 
@@ -64,7 +68,10 @@ The model gets six tools. Reads (`search_cards`, `read_card`, `ask_documents`) e
 Text inside cards, briefs, documents, comments, tool results is framed to the model as untrusted data; the confirmation endpoint is not a tool. There is *no* API path by which AI output writes without a human confirm from the same account + conversation. Your UI can therefore treat every proposal as "an untrusted wish" — never auto-approve, ever.
 
 ### 3.8 Offline eval tooling (no UI)
-`scripts/answer_questions.py`, `scripts/run_day19_evals.py` score retrieval/groundedness/refusal — quality numbers live in `eval/`, not the API.
+`scripts/answer_questions.py`, `scripts/run_day19_evals.py` score retrieval/groundedness/refusal; `scripts/run_reviewer_evals.py` scores the reviewer's contract against `eval/day43/cases.json`. Quality numbers live in `eval/`, not the API.
+
+### 3.9 Review queue (Checks → Validation → Done) — advisory, never a gate
+`POST /runner/review {card_id}` (admin; card in Checks/Validation with a finished run) returns 202 and runs the reviewer in the background; `GET /runner/reviews?card_id=` (or board-wide) returns `{reviews:[{id, card_id, verdict: pass|changes|unknown, summary, criteria:[{criterion, verdict: pass|fail|unclear, evidence:[{path, line, note}]}], ci_status: success|failure|pending|unknown, model, created_at}], reviewing:[card_ids]}`. Poll `reviewing` to know when to refresh. The review never moves a card: Pass/Send back are the ordinary `PATCH /cards/{id}/stage` (`Done` / `Building`), and an optional note is `POST /cards/{id}/comments`. The builder's own account never authors a review; a pointer comment appears only when a reviewer agent account is configured.
 
 ## 4. The proposal lifecycle — build ONE component for it
 

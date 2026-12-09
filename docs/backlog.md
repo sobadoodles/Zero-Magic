@@ -5,7 +5,7 @@
 questions you must be able to answer cold at the end of the day (defense prep,
 rubric: Explainability 20 pts). If something moves, it moves here first.
 
-Last update: 9 Dec 2026, triage UI shipped (pin + priority on Me, read-only marks on the board).
+Last update: 10 Dec 2026, reviewer agent + review queue shipped (advisory), triage UI done.
 
 ---
 
@@ -28,6 +28,9 @@ Last update: 9 Dec 2026, triage UI shipped (pin + priority on Me, read-only mark
 | Runner P3 — scoped-token push + dedicated bot account helper (branch protection on `master` still a GitHub setting) | `2d06e48`, `5deb52c` |
 | Runner P4 — wrapper-enforced turn cap + inline network/push deny-list | `8e8cfba` |
 | Runner P5 — isolation ADR + 14-row threat list + live planted-instruction experiments (incl. the `--standalone` fix and the `python urllib` residual) | this commit: `docs/specs/runner-isolation.md`, `docs/security/agent-threats.md` |
+| Personal triage UI — pin + priority on Me rows, read-only chips/star on board cards, triage ranking | `44efb5b` |
+| Leader roster can_manage + private triage preload | `a9ebba7` |
+| Advisory reviewer agent + review queue (Checks → Validation → Done) + Day-43 eval | this commit: `app/reviewer.py`, `docs/specs/reviewer-agent.md`, `eval/day43/report.md` |
 
 ## Reviewer round 2 (9 Dec 2026)
 
@@ -147,7 +150,7 @@ Last update: 9 Dec 2026, triage UI shipped (pin + priority on Me, read-only mark
 ## 🧭 Beyond the report (curriculum rubric gaps)
 
 - Agent runner: card→PR headless, isolation, scoped tokens, caps (25 pts)
-- CI gate + reviewer agent (20 pts QA incl. evals)
+- CI gate + reviewer agent (20 pts QA incl. evals) → CI gate is green on PR #13; the reviewer agent exists as **advisory** with a structural eval (`eval/day43`), a live-model eval is still open
 - Gitea PR flow / protected main, generated TypeScript client (20 pts arch)
 - Compose deployment over HTTPS (15 pts Git/security/deploy)
 - Live funnel demo + line-by-line defense prep (20 pts explainability)

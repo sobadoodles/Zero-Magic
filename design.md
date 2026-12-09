@@ -264,6 +264,16 @@ stays right-to-left. System labels keep the document direction.
   owner's Me card rows add `.triage-controls` (a 44px `.triage-pin` toggle and
   a `.triage-select`). `.triage-focus-pill` mirrors the star in row meta. No
   new colour tokens: the pairs above are the existing pastel family.
+- **Review queue** `.review-drawer` — the Checks → Validation → Done screen
+  (+ its `✓` shortcut in the Validation column header, `.column-review`).
+  `.review-group` per stage; `.review-row` is a surface card (`.is-reviewing`
+  wears the focus ring while a review runs); `.review-verdict-row` stacks the
+  verdict, CI and model badges (mint pass / coral changes / slate unknown;
+  CI success / failure / pending / unknown on the same pairs);
+  `.review-criteria`/`.review-criterion` list one finding per acceptance
+  criterion with a `.review-evidence` mono file:line line; `.review-note`
+  (44px) and `.review-actions` hold the human decision. Advisory only: the
+  reviewer never moves a card.
 - **Feedback** `.feedback` — `--brand-soft` block with 3px inline-start brand
   border; `.feedback.error` swaps to coral ink/border (`role="alert"`).
 

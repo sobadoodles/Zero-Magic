@@ -3,7 +3,7 @@ const $ = selector => document.querySelector(selector);
 const STAGES = ["Spec", "Ready", "Building", "Checks", "Validation", "Done"];
 const MOVES = {Spec:["Ready"], Ready:["Building"], Building:["Checks"], Checks:["Validation","Building"], Validation:["Done","Building"], Done:[]};
 let dragCard = null; // {id, stage} of the card currently being dragged; read by column dragover to decide a legal highlight.
-const state = {boardView:"kanban", visibleCount:0, deadlineFilter:"", collapsed:{}, calendar:null, directory:{}, selectedCard:null, prereqOpen:false, projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, chatId:crypto.randomUUID(), proposal:null, proposalSelection:{selected:[],edits:{}}, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false, knowledgeReview:null, projectSkills:null, teams:[], teamEdit:null, teamDirectory:{view:"people", layout:"grid", teamFilter:null, query:""}, peopleBoard:null, skillsEditor:null, savedTeams:[], workplace:[], notifications:{items:[], total:0}, triage:{}, squadEdit:null, inviteBoard:null, inviteSelection:{users:new Set(), teams:new Set()}, meTabs:{}, reg:{step:1, skills:[], avatar:"", username:"", available:null}};
+const state = {boardView:"kanban", visibleCount:0, deadlineFilter:"", collapsed:{}, calendar:null, directory:{}, selectedCard:null, prereqOpen:false, projects:[], chatProjectId:null, projectEdit:null, deletion:null, cards:[], people:[], peopleReady:false, selected:null, opener:null, detailsVersion:0, loadVersion:0, history:[], chatBusy:false, chatId:crypto.randomUUID(), proposal:null, proposalSelection:{selected:[],edits:{}}, lastCreated:[], threadId:null, threadVersion:0, threadBusy:false, selectedPRD:null, briefEdit:null, briefs:[], briefSource:"Pasted brief", authEpoch:0, user:null, authMode:"login", inviteToken:null, useKnowledge:false, useAgent:false, knowledgeDocs:[], knowledgePending:[], knowledgeBusy:false, knowledgeReview:null, projectSkills:null, teams:[], teamEdit:null, teamDirectory:{view:"people", layout:"grid", teamFilter:null, query:""}, peopleBoard:null, skillsEditor:null, savedTeams:[], workplace:[], notifications:{items:[], total:0}, triage:{}, reviews:[], reviewing:[], squadEdit:null, inviteBoard:null, inviteSelection:{users:new Set(), teams:new Set()}, meTabs:{}, reg:{step:1, skills:[], avatar:"", username:"", available:null}};
 
 /* Colour theme — a persisted UI preference (auto | light | dark). "auto" follows
    the OS via CSS prefers-color-scheme; light/dark force [data-theme] on <html>.
@@ -873,6 +873,13 @@ function renderBoard() {
     const add = button("+", "column-add");
     add.setAttribute("aria-label", `Add a card`); add.title = "Add a card (new cards start in Spec)";
     add.addEventListener("click", () => openCreate(add));
+    if (stage === "Validation") {
+      const review = button("✓", "column-add column-review");
+      review.setAttribute("aria-label", "Open the review queue");
+      review.title = "Review queue: Checks → Validation → Done";
+      review.addEventListener("click", () => openValidationScreen(review).catch(e => toastError(e.message)));
+      heading.append(review);
+    }
     heading.append(collapse, add);
     column.append(heading);
     if (!matches.length) column.append(node("p", "column-empty", "No cards"));
@@ -3103,6 +3110,183 @@ $("#project-form").addEventListener("submit",event=>{
 });
 $("#project-filter").addEventListener("change",renderBoard);
 const LOG_LABELS = {created:"created", moved:"stage move", commented:"comment", assigned:"assignment", unassigned:"unassignment"};
+
+// ---- Review queue: Checks -> Validation -> Done ---------------------------
+// Advisory reviewer findings plus the human decision. The review never moves
+// a card; Pass/Send back are the existing stage endpoint, and any note is an
+// ordinary comment. See docs/specs/reviewer-agent.md.
+const REVIEW_VERDICT = {
+  pass: {label:"Review passed", family:"mint"},
+  changes: {label:"Changes requested", family:"coral"},
+  unknown: {label:"Review inconclusive", family:"slate"},
+};
+const REVIEW_FINDING = {
+  pass: {label:"pass", family:"mint"},
+  fail: {label:"fail", family:"coral"},
+  unclear: {label:"unclear", family:"butter"},
+};
+const CI_BADGE = {
+  success: {label:"CI passed", family:"mint"},
+  failure: {label:"CI failed", family:"coral"},
+  pending: {label:"CI running", family:"butter"},
+  unknown: {label:"CI unknown", family:"slate"},
+};
+function latestReview(cardId) {
+  return (state.reviews || []).find(r => String(r.card_id) === String(cardId)) || null;
+}
+async function loadReviews() {
+  const data = await api("/api/v1/runner/reviews");
+  state.reviews = data.reviews || [];
+  state.reviewing = data.reviewing || [];
+}
+async function openValidationScreen(opener) {
+  showDialog($("#validation-dialog"), opener);
+  await refreshValidationScreen();
+}
+async function refreshValidationScreen() {
+  const body = $("#validation-body");
+  stateView(body, "loading", "Loading the review queue…");
+  try {
+    await Promise.all([loadBoard(), loadReviews()]);
+    renderValidationScreen();
+  } catch (error) {
+    stateView(body, "error", "Could not load the review queue: " + error.message,
+      () => refreshValidationScreen().catch(e => toastError(e.message)));
+  }
+}
+function reviewBlock(card) {
+  const review = latestReview(card.id);
+  const block = node("div","review-block");
+  const running = (state.reviewing || []).includes(card.id);
+  if (running) {
+    block.append(node("p","review-running","Reviewing… the findings appear here when it finishes."));
+  } else if (!review) {
+    block.append(node("p","review-empty",
+      "No review yet. A review compares the pull request with this card's acceptance criteria."));
+  } else {
+    const verdict = REVIEW_VERDICT[review.verdict] || REVIEW_VERDICT.unknown;
+    const head = node("div","review-verdict-row");
+    head.append(node("span",`badge badge-${verdict.family}`, verdict.label));
+    const ci = CI_BADGE[review.ci_status] || CI_BADGE.unknown;
+    head.append(node("span",`badge badge-${ci.family}`, ci.label));
+    if (review.model) head.append(node("span","mono-num review-model", review.model));
+    block.append(head);
+    if (review.summary) block.append(node("p","review-summary", review.summary));
+    if ((review.criteria || []).length) {
+      const list = node("ul","review-criteria");
+      for (const item of review.criteria) {
+        const finding = REVIEW_FINDING[item.verdict] || REVIEW_FINDING.unclear;
+        const row = node("li","review-criterion");
+        row.append(node("span",`badge badge-${finding.family}`, finding.label),
+          node("span","review-criterion-text", item.criterion));
+        const evidence = (item.evidence || []).filter(e => e.path || e.note);
+        if (evidence.length) {
+          const refs = node("span","review-evidence");
+          refs.textContent = evidence.map(e => `${e.path || "?"}${e.line ? ":" + e.line : ""}${e.note ? " – " + e.note : ""}`).join(" · ");
+          row.append(refs);
+        }
+        list.append(row);
+      }
+      block.append(list);
+    }
+  }
+  if (state.user?.is_admin) {
+    const run = button(running ? "Reviewing…" : review ? "Review again" : "Run review", "mini-action");
+    run.disabled = running || !["Checks","Validation"].includes(card.stage);
+    run.title = run.disabled && !running ? "A review runs on a card in Checks or Validation." : "Compare the pull request with the acceptance criteria.";
+    run.addEventListener("click", () => startReview(card, run));
+    block.append(run);
+  }
+  return block;
+}
+async function startReview(card, control) {
+  control.disabled = true;
+  try {
+    await api("/api/v1/runner/review", json("POST", {card_id: card.id}));
+    toastSuccess("Review started.");
+    await pollReview(card.id, 0);
+  } catch (error) {
+    control.disabled = false;
+    toastError(error.message);
+  }
+}
+async function pollReview(cardId, attempt) {
+  if (attempt >= 40) return; // ~2 minutes, then the row keeps the last honest state
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  try { await loadReviews(); renderValidationScreen(); } catch (error) { return; }
+  if ((state.reviewing || []).includes(cardId)) await pollReview(cardId, attempt + 1);
+}
+async function decideValidation(card, stage, control) {
+  const row = control.closest("[data-review-card]");
+  const noteInput = row?.querySelector(".review-note");
+  const note = noteInput?.value.trim();
+  control.disabled = true;
+  try {
+    await api(`/api/v1/cards/${card.id}/stage`, json("PATCH", {stage}));
+  } catch (error) {
+    control.disabled = false;
+    toastError(error.message);
+    return;
+  }
+  if (note) {
+    try { await api(`/api/v1/cards/${card.id}/comments`, json("POST", {text: note})); }
+    catch (error) { toastError("The card moved, but the note was not saved: " + error.message); }
+  }
+  toastSuccess(stage === "Done" ? "Card passed to Done." : "Card sent back to Building.");
+  await refreshValidationScreen();
+}
+function validationGroup(title, cards, kind) {
+  const section = node("section","review-group");
+  section.append(node("h3","review-group-title", `${title} (${cards.length})`));
+  if (!cards.length) {
+    section.append(node("p","muted small", kind === "checks"
+      ? "Nothing is waiting in Checks." : "Nothing is waiting for a human decision."));
+    return section;
+  }
+  for (const card of cards) {
+    const row = node("article","review-row" + ((state.reviewing || []).includes(card.id) ? " is-reviewing" : ""));
+    row.dataset.reviewCard = String(card.id);
+    const head = node("div","review-head");
+    const title = button(card.title, "review-title");
+    title.setAttribute("aria-label", `Open card #${card.id}: ${card.title}`);
+    title.addEventListener("click", () => openCard(card.id, title).catch(e => toastError(e.message)));
+    head.append(stageBadge(card.stage), title, node("span","mono-num","#" + card.id));
+    if (card.project_id) head.append(projectBadge(card.project_id));
+    row.append(head, reviewBlock(card));
+    if (kind === "validation") {
+      const note = document.createElement("textarea");
+      note.className = "review-note";
+      note.rows = 2;
+      note.maxLength = 2000;
+      note.placeholder = "Optional note for the team (posted as a comment)";
+      note.setAttribute("aria-label", `Note for card #${card.id}`);
+      const actions = node("div","review-actions");
+      const back = button("Send back to Building", "mini-action");
+      back.setAttribute("aria-label", `Send ${card.title} back to Building`);
+      back.addEventListener("click", () => decideValidation(card, "Building", back));
+      const pass = button("Pass to Done", "mini-action primary-action");
+      pass.setAttribute("aria-label", `Pass ${card.title} to Done`);
+      pass.addEventListener("click", () => decideValidation(card, "Done", pass));
+      actions.append(back, pass);
+      row.append(note, actions);
+    }
+    section.append(row);
+  }
+  return section;
+}
+function renderValidationScreen() {
+  const body = $("#validation-body");
+  body.replaceChildren();
+  const checks = state.cards.filter(c => c.stage === "Checks");
+  const waiting = state.cards.filter(c => c.stage === "Validation");
+  if (!checks.length && !waiting.length) {
+    stateView(body, "empty", "The review queue is clear. Cards appear here when they reach Checks or Validation.");
+    return;
+  }
+  body.append(validationGroup("In checks", checks, "checks"),
+    validationGroup("Awaiting your decision", waiting, "validation"));
+}
+
 async function openProjectLog(project) {
   const list = $("#project-log-list");
   closeDialog($("#projects-dialog")); // one modal at a time — no stacked dialogs

@@ -95,15 +95,16 @@ Sign in as the workspace owner. Optional continuous mode, in a second terminal:
 
 ## 5. Numbers to quote
 
-- **507 backend tests** (zero network, ~200 s) · **7 Playwright browser checks**, 2 of them in CI
+- **507+ backend tests** (zero network, ~200 s) · **9 Playwright browser checks**, 2 of them in CI
 - **5 green CI jobs**: pytest · bandit/pip-audit/gitleaks · frontend contract guard · two browser checks
 - **14-row threat list** (`docs/security/agent-threats.md`) · six ADRs · 45-day plan coverage in
-  `docs/plan-coverage.md`
+  `docs/plan-coverage.md` · reviewer contract eval in `eval/day43/report.md`
 
 ## 6. Honest gaps to name before they are asked
 
-- **Reviewer agent deferred** (owner decision, 7 Dec): no per-criterion automated review or review
-  eval set; validation is human. The contract if it is added is in `docs/validation-policy.md`.
+- **The reviewer agent is advisory with a structural eval**: per-criterion findings, CI status and
+  the validation screen exist (`docs/specs/reviewer-agent.md`), but there is no live-model eval yet,
+  so its verdict cannot block anything - `docs/validation-policy.md` is the contract.
 - **Three-tier refactor decided, not built** (ADR-001): routers call `storage` directly; only
   `app/domain/card_state.py` is framework-free.
 - **No generated TypeScript client** (documented substitution; the frontend is vanilla JS).

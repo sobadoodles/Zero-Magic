@@ -7,7 +7,8 @@ Run: start the app on the port the check expects with a throwaway DB
       (check_login_no_js_errors.py -> 8130, check_me_inline_actions.py -> 8131,
        check_nav_collapse.py -> 8133, check_team_boards_ui.py -> 8136,
        check_card_agent_runs.py -> 8137, check_board_switching.py -> 8138,
-       check_triage.py -> 8139, check_boot_resilience.py -> 8141), then
+       check_triage.py -> 8139, check_validation_screen.py -> 8140,
+       check_boot_resilience.py -> 8141), then
     .\.venv\Scripts\python.exe tests\browser\check_login_no_js_errors.py
     .\.venv\Scripts\python.exe tests\browser\check_me_inline_actions.py
     .\.venv\Scripts\python.exe tests\browser\check_nav_collapse.py
@@ -15,6 +16,7 @@ Run: start the app on the port the check expects with a throwaway DB
     .\.venv\Scripts\python.exe tests\browser\check_card_agent_runs.py
     .\.venv\Scripts\python.exe tests\browser\check_board_switching.py
     .\.venv\Scripts\python.exe tests\browser\check_triage.py
+    .\.venv\Scripts\python.exe tests\browser\check_validation_screen.py
     .\.venv\Scripts\python.exe tests\browser\check_boot_resilience.py
 
 Each check that creates its own owner ASSUMES A FRESH DATABASE — wipe the
@@ -23,9 +25,14 @@ cards/boards behind, and several selectors are (deliberately) strict-mode.
 
 Playwright is a dev tool only - it is NOT in requirements.txt.
 
-Status 9 Dec 2026: all eight pass. Notes:
+Status 10 Dec 2026: all nine pass. Notes:
 - `check_board_switching.py` proves the sidebar dropdown swaps the visible
   cards (and that a single-board account gets a disabled control).
+- `check_validation_screen.py` opens the review queue from the Validation
+  column, checks the advisory empty state, then passes one card to Done and
+  sends another back to Building, asserting each note landed as a comment.
+  (Starting a real review would spend model quota, so findings rendering is
+  covered by `tests/test_reviewer.py` + `scripts/run_reviewer_evals.py`.)
 - `check_boot_resilience.py` is the regression for the "switching boards makes
   me log in again / HTTP 500" report: a single failing panel used to call
   `configureAuth("login")`. The boot sequence now separates `/auth/me` from

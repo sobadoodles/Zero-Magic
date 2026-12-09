@@ -68,10 +68,10 @@ the deliverable, with the deviation named where it costs rubric points.
 | 38 | Ready → PR with no human involved | ✅ | Proven live repeatedly; also from the site's **Run agent** button |
 | 39 | A passing test per guardrail | 🟡 | Most rows have tests; two are honestly open (host shell authority, supply-chain installs) — see `docs/specs/runner-isolation.md` |
 | 40 | Human comment → revised PR | ✅ | Live-verified: same session, second commit on the same PR. **UI reply→resume still needs the worker running** |
-| 41 | Whole-funnel test plan + gaps + bugs filed | ✅ | `docs/test-plan.md` (507 backend tests, 8 browser checks, 2 of them now in CI) and the filed bug reports |
-| 42 | CI status + per-criterion review on each Checks card | ⬜ | **Reviewer agent not built.** Cards show the run/PR, not CI status or a review |
-| 43 | Reviewer eval report + one-page validation policy | ⬜ | Not started |
-| 44 | Dogfood a feature through the funnel, human-passed on a validation screen | ⬜ | **No validation screen** (Checks → Validation is a manual stage move today) |
+| 41 | Whole-funnel test plan + gaps + bugs filed | ✅ | `docs/test-plan.md` (521 backend tests, 9 browser checks, 2 of them now in CI) and the filed bug reports |
+| 42 | CI status + per-criterion review on each Checks card | 🟡 | Reviewer agent built (`app/reviewer.py`, `docs/specs/reviewer-agent.md`): per-criterion findings with file/line evidence + CI check status, shown in the review queue. It is **advisory by policy** (never gates) and the card itself shows the PR, not a live CI badge |
+| 43 | Reviewer eval report + one-page validation policy | ✅ | `eval/day43/report.md` (structural eval via `scripts/run_reviewer_evals.py`) + `docs/validation-policy.md` |
+| 44 | Dogfood a feature through the funnel, human-passed on a validation screen | 🟡 | The **review queue** exists (Pass to Done / Send back, note as comment; browser-verified). A full dogfood pass is still to do |
 | 45 | Demo + defense | ⬜ | Everything is demoable; the defense script itself is not written |
 
 ## Rubric read (100 points)
@@ -80,16 +80,15 @@ the deliverable, with the deviation named where it costs rubric points.
 |---|---|---|
 | Agent runner & guardrails | 25 | **Strong.** Card→PR live, isolation ADR, scoped bot token, caps, clean failure states, in-app trigger. Residual: container-per-run |
 | Architecture & type safety | 20 | **Good except type safety.** ADRs + the pure state machine are real; the three-tier split is decided but **not built** (routers call storage); the *generated TypeScript client* is missing and the frontend is JS by decision |
-| QA, review & evals | 20 | **Weakest block.** 507 tests + green CI + day-19 evals + `docs/test-plan.md`, but **no reviewer agent, no per-criterion review, no reviewer evals** |
+| QA, review & evals | 20 | **Improved.** 507+ tests + green CI + day-19 evals + `docs/test-plan.md` + the advisory reviewer (per-criterion, CI status, review queue) + `eval/day43` + the validation policy. Remaining: the eval is structural, not model-quality |
 | Explainability & defense | 20 | **Good material.** Live funnel demo works end to end; `docs/defense.md` is refreshed with the demo script, cold questions and honest gaps |
 | Git discipline, security & deployment | 15 | **Half.** Readable history, branch per card, OWASP review with no open high-severity findings. **Missing: protected `master` (one settings click) and Compose-over-HTTPS deployment** |
 
 ## The shortest path to the remaining points
 
-1. **Day 42 + 43 + 44 (the reviewer agent and the validation screen).** Biggest single gap:
-   CI status on the card, a per-acceptance-criterion review posted by a *different* agent than
-   the builder, a validation screen where a human passes or sends back, and a reviewer eval
-   report + one-page validation policy.
+1. **Day 44 dogfood + a model-quality reviewer eval.** The reviewer agent, the review queue,
+   the structural eval and the policy page now exist; what is left is a full dogfood pass
+   through the funnel and a live-model eval before the verdict could ever matter.
 2. **Deployment (Days 31–34).** Build the images on a Docker machine, `compose up` behind
    Nginx/Caddy + Certbot, add the deployment diagram.
 3. **Branch protection on `master`** — makes Day 35's "required green check" true.
