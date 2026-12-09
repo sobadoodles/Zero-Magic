@@ -95,8 +95,12 @@ def user_read(row):
     person = storage.people.get(row["person_id"])
     if not person:
         raise HTTPException(401, "Account profile is unavailable.")
+    keys = row.keys()
     return {"id": row["id"], "username": row["username"], "person_id": row["person_id"],
-            "name": person["name"], "is_admin": bool(row["is_admin"])}
+            "name": person["name"], "is_admin": bool(row["is_admin"]),
+            # N-2: agents are ordinary accounts with an explicit flag, so the
+            # card rules can refuse them Validation/Done even with a valid token.
+            "is_agent": bool(row["is_agent"]) if "is_agent" in keys else False}
 
 
 def require_user(request: Request):

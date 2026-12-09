@@ -5,7 +5,7 @@
 questions you must be able to answer cold at the end of the day (defense prep,
 rubric: Explainability 20 pts). If something moves, it moves here first.
 
-Last update: 7 Dec 2026, Phase 1 "design system + shell" landed.
+Last update: 9 Dec 2026, reviewer round 2 (P0 security batch).
 
 ---
 
@@ -29,7 +29,19 @@ Last update: 7 Dec 2026, Phase 1 "design system + shell" landed.
 | Runner P4 — wrapper-enforced turn cap + inline network/push deny-list | `8e8cfba` |
 | Runner P5 — isolation ADR + 14-row threat list + live planted-instruction experiments (incl. the `--standalone` fix and the `python urllib` residual) | this commit: `docs/specs/runner-isolation.md`, `docs/security/agent-threats.md` |
 
-## 🔨 In progress
+## Reviewer round 2 (9 Dec 2026)
+
+| Finding | Status | Where |
+|---|---|---|
+| N-1 runner rewrote the repository's git author | Fixed | identity now passed per commit/agent env (`app/runner.py::_git_identity_env`); `tests/test_runner.py` checks the repo's local config stays empty. The 32 mis-attributed commits are history and stay as-is; the repo's local `user.name` override was removed. |
+| N-2 agent token could move a card to Done | Fixed | `users.is_agent` + 403 in `change_card_stage` for Validation/Done; `tests/test_agent_identity.py` covers cookie and Bearer. |
+| N-5 runner account was an admin | Fixed | `scripts/provision_runner_agent.py` creates/converts a **non-admin agent**, seeds its token, and grants board membership. The live `runner-bot` was converted on 9 Dec (id 5, boards 1–2); new boards need `--board-id`. |
+| N-3 runner built against `master` (one commit) | Partly | `_default_base()` now follows `origin/HEAD` (or `RUNNER_BASE`); **still needs a real main branch**: merge the feature branches and set the GitHub default. |
+| N-4 cards cannot be assigned to an agent | Open | worker still takes every Ready card; design in `docs/specs/agent-runner.md` pending |
+| N-6 garbled PR text | Open | set `PYTHONIOENCODING=utf-8` for the agent; unproven cause |
+| plan-coverage overclaims (three-tier ✅) | Fixed | row 23 is 🟡 "decided, not built" |
+
+
 
 - [x] Me/Team frontend views — committed `9d94bd3`
 - [x] Visual language from `ui ux/` references — ALL FIVE SLICES DONE 25 Nov:

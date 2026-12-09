@@ -40,7 +40,7 @@ the deliverable, with the deviation named where it costs rubric points.
 |---|---|---|---|
 | 21 | Written backend critique | ✅ | `docs/architecture-critique.md` |
 | 22 | Component diagram + card path + 4 ADRs | ✅ | Six ADRs in `architecture.md` |
-| 23 | Three-tier refactor, same tests | ✅ | `app/` routers → services → storage |
+| 23 | Three-tier refactor, same tests | 🟡 | **ADR-001 decided, refactor not built.** Routers call `storage` directly and raise `HTTPException`; only `app/domain/card_state.py` is framework-free, and the board-scoping rules live in `app/team_boards.py`. The old ✅ was inaccurate. |
 | 24 | PostgreSQL persistence | 🔶 | **SQLite + WAL** instead; the Postgres branch is documented, not taken |
 | 25 | DI + fully tested state machine | ✅ | `app/domain/card_state.py` is pure, I/O-free, exhaustively tested |
 
@@ -52,7 +52,7 @@ the deliverable, with the deviation named where it costs rubric points.
 | 27 | Roles × permissions table | ✅ | `docs/auth-model.md` |
 | 28 | Board UI | ✅ | Real board, Me/Team views, design system in `design.md` |
 | 29 | Generated API client + stores; fails to compile on drift | ⬜ | **No generated TypeScript client.** Only `docs/frontend-api-guide.md` + the CI cache-buster guard |
-| 30 | Login; an agent token cannot move to Done | ✅ | Cookie + Bearer paths, role matrix tests |
+| 30 | Login; an agent token cannot move to Done | ✅ | Cookie + Bearer paths; `users.is_agent` + `change_card_stage` refuse Validation/Done for agents — `tests/test_agent_identity.py` (both credential paths) |
 | 31 | SSH keys + self-restarting service | ⬜ | No server deployment (localhost prototype) |
 | 32 | Deployment diagram | 🟡 | Topology is described in `docs/specs/worker-and-deployment.md`; no single diagram |
 | 33 | Three images running locally | 🟡 | `Dockerfile` + `compose.yaml` (web + worker) written, **never built** — no Docker here |
@@ -79,7 +79,7 @@ the deliverable, with the deviation named where it costs rubric points.
 | Block | Pts | Where I stand |
 |---|---|---|
 | Agent runner & guardrails | 25 | **Strong.** Card→PR live, isolation ADR, scoped bot token, caps, clean failure states, in-app trigger. Residual: container-per-run |
-| Architecture & type safety | 20 | **Good except type safety.** ADRs + three tiers + state machine are real; the *generated TypeScript client* is missing and the frontend is JS by decision |
+| Architecture & type safety | 20 | **Good except type safety.** ADRs + the pure state machine are real; the three-tier split is decided but **not built** (routers call storage); the *generated TypeScript client* is missing and the frontend is JS by decision |
 | QA, review & evals | 20 | **Weakest block.** 455 tests + green CI + day-19 evals, but **no reviewer agent, no per-criterion review, no reviewer evals, no test-plan doc** |
 | Explainability & defense | 20 | **Good material.** Live funnel demo works end to end; the defense script and line-by-line notes are unwritten |
 | Git discipline, security & deployment | 15 | **Half.** Readable history, branch per card, OWASP review with no open high-severity findings. **Missing: protected `master` (one settings click) and Compose-over-HTTPS deployment** |

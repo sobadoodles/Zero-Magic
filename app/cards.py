@@ -94,6 +94,28 @@ def list_cards(user=Depends(require_user)):
         ]
 
 
+@router.get("/user-state")
+@storage.synchronized
+def list_card_user_state(user=Depends(require_user)):
+    """The caller's private triage for the board they are working in.
+
+    Only the account's own rows are ever returned; there is no user or card
+    parameter to guess, so this cannot leak a teammate's ranking. Used by the
+    board and Me views to render the pin and priority after a reload.
+    """
+    from app.team_boards import content_board_id
+    with storage.transaction() as db:
+        board_id = content_board_id(db, user)
+    with storage.connection() as db:
+        rows = db.execute(
+            "SELECT card_id, priority, focus, updated_at FROM card_user_state "
+            "WHERE user_id=? AND board_id=?", (user["id"], board_id)).fetchall()
+    return {"board_id": board_id,
+            "items": [{"card_id": row["card_id"], "priority": row["priority"],
+                       "focus": bool(row["focus"]), "updated_at": row["updated_at"]}
+                      for row in rows]}
+
+
 @router.get("/{card_id}")
 @storage.synchronized
 def get_card(card_id: int, user=Depends(require_user)):
@@ -253,6 +275,12 @@ def change_card_stage(card_id: int, payload: CardStageUpdate, user=Depends(requi
     card = _scoped_card(card_id, user)
 
     requested_stage = payload.stage.value
+    # N-2: a human moves work into Validation and Done after review. An agent
+    # account (the runner's token) may build and hand off, but never pass its own
+    # work — no matter which stage it starts from.
+    if user.get("is_agent") and requested_stage in ("Validation", "Done"):
+        raise HTTPException(status_code=403,
+                            detail="Agent accounts cannot move a card into Validation or Done. A human must review it.")
     refusal = transition_error(card, requested_stage, stage_of=_stage_of)
     if refusal is not None:
         raise HTTPException(status_code=refusal[0], detail=refusal[1])

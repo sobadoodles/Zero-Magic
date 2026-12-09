@@ -83,6 +83,10 @@ never inside entity JSON, never in `flush()`.
   (`require_cookie_admin`) reject Bearer calls with 403, so a leaked token
   cannot mint a replacement. Tests:
   `test_bearer_cannot_mint_another_token`, `test_bearer_cannot_revoke_itself_or_others`.
+- A01 **Agent identity** — the runner is a non-admin account (`users.is_agent=1`)
+  whose token is seeded directly by `scripts/provision_runner_agent.py` (it never
+  needs the cookie-admin mint path). Its card-stage moves stop at Checks. Tests:
+  `tests/test_agent_identity.py`, `tests/test_agent_provisioning.py`.
 - A05 **Misconfiguration** — CSRF middleware skips the Origin / Sec-Fetch
   checks when `Authorization: Bearer` is present, because the credential is
   explicit, not ambient. Content-type enforcement stays in place for Bearer

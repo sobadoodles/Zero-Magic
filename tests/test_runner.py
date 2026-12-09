@@ -82,6 +82,24 @@ def test_sanitized_env_strips_all_secret_markers(monkeypatch):
     assert env.get("KEEP_ME") == "fine"
 
 
+def test_default_base_follows_the_repository_default_branch(monkeypatch):
+    import types
+    monkeypatch.delenv("RUNNER_BASE", raising=False)
+    monkeypatch.setattr(runner.subprocess, "run",
+                        lambda *a, **k: types.SimpleNamespace(stdout="origin/feat/create-card\n"))
+    assert runner._default_base() == "feat/create-card"
+    monkeypatch.setenv("RUNNER_BASE", "release")
+    assert runner._default_base() == "release"
+
+
+def test_default_base_falls_back_to_master_when_origin_is_unknown(monkeypatch):
+    monkeypatch.delenv("RUNNER_BASE", raising=False)
+    def boom(*a, **k):
+        raise subprocess.SubprocessError("no origin")
+    monkeypatch.setattr(runner.subprocess, "run", boom)
+    assert runner._default_base() == "master"
+
+
 def test_config_requires_a_token(monkeypatch):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     with pytest.raises(RunnerError) as err:
@@ -372,20 +390,43 @@ def test_push_url_embeds_token_as_agent_identity():
     assert runner._push_url(CFG) == f"https://x-access-token:{CFG.token}@github.com/{CFG.repo}.git"
 
 
-def test_prepare_workspace_sets_agent_git_identity(monkeypatch, tmp_path):
+def test_prepare_workspace_never_rewrites_the_shared_git_config(monkeypatch, tmp_path):
+    """N-1: a worktree shares the main repo's config, so `git config user.*` in it
+    re-authored every human commit. The runner must never touch config."""
     calls = []
     monkeypatch.setattr(runner, "WORKTREES", tmp_path)
-    monkeypatch.setattr(runner, "_git", lambda *a: calls.append(list(a)) or "")
+    monkeypatch.setattr(runner, "_git", lambda *a, **k: calls.append(list(a)) or "")
     runner.prepare_workspace(424242, CFG)
     flat = [" ".join(map(str, c)) for c in calls]
     assert any("-B" in f and "card/424242" in f for f in flat)
-    assert any("config" in f and "user.name" in f for f in flat)
-    assert any("config" in f and "user.email" in f for f in flat)
+    assert not any("config" in f for f in flat)
+
+
+def test_runner_identity_is_per_commit_and_does_not_touch_local_config(tmp_path):
+    """N-1: the identity rides the command's environment, so the commit is the
+    runner's but the repository's own user.name/email stay untouched."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    runner._git("init", "-q", str(repo))
+    (repo / "a.txt").write_text("x", encoding="utf-8")
+    runner._git("-C", str(repo), "add", ".")
+    runner._git("-C", str(repo), "commit", "-q", "-m", "x", env=runner._git_identity_env())
+
+    assert runner._git("-C", str(repo), "log", "-1", "--format=%ae").strip() == "runner@zeromagic.local"
+    local_email = subprocess.run(["git", "-C", str(repo), "config", "--local", "user.email"],
+                                 capture_output=True, text=True)
+    assert local_email.stdout.strip() == "", "the runner must not write user.email into the repository"
+
+
+def test_agent_env_carries_git_identity_so_self_commits_are_attributed(monkeypatch):
+    env = runner.agent_env()
+    assert env["GIT_AUTHOR_EMAIL"] == "runner@zeromagic.local"
+    assert env["GIT_COMMITTER_EMAIL"] == env["GIT_AUTHOR_EMAIL"]
 
 
 def test_commit_and_push_success_pushes_via_token_url(monkeypatch):
     calls = []
-    def ok(*a):
+    def ok(*a, **k):
         calls.append(list(a))
         if "rev-list" in a: return "1\n"
         if "rev-parse" in a: return "deadbeef\n"
@@ -401,7 +442,7 @@ def test_commit_and_push_success_pushes_via_token_url(monkeypatch):
 
 
 def test_commit_and_push_failure_scrubs_token_from_error(monkeypatch):
-    def boom(*a):
+    def boom(*a, **k):
         if "push" in a:
             raise subprocess.CalledProcessError(128, ["git"], stderr=f"fatal: auth failed for {CFG.token}")
         if "rev-list" in a: return "1\n"

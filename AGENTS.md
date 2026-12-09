@@ -7,9 +7,9 @@ multiple workers).
 
 ## Read first
 
-- `PROJECT-KNOWLEDGE.md` — exhaustive, current (2026-11-09) reference: full API surface
-  (55 ops), module map, storage design, limits, quirks, and the project's design laws.
-  Consult it before adding or changing features.
+- `PROJECT-KNOWLEDGE.md` — exhaustive reference last refreshed **2026-11-09**; newer
+  features (board switching, privacy, agent identity) are documented in `docs/` and
+  `architecture.md`, so verify against code before trusting an old section.
 - `architecture.md` — the six ADRs + the **Security — OWASP Top 10 applied** checklist.
   Any new feature must fit the three-tier dependency direction of ADR-001; any new
   AI-writable operation must match the pattern in `docs/specs/agent-tools.md`; any
@@ -41,7 +41,9 @@ python -m pytest tests/test_cards.py -q      # single file (same for -k selector
   defusedxml) remain as incremental-install shortcuts; their pins match `requirements.txt`.
   Working env lives only in `.venv`; don't assume a fresh `pip install -r` reproduces
   the transitive closure exactly (a lockfile is not committed).
-- No lint/format/typecheck tooling is configured. No CI, no git hooks.
+- No lint/format/typecheck tooling is configured and there are no git hooks. CI **does**
+  exist: `.github/workflows/ci.yml` runs pytest, bandit, pip-audit, gitleaks and the
+  frontend contract guard on every push/PR.
 
 ## Environment
 
@@ -80,17 +82,22 @@ python -m pytest tests/test_cards.py -q      # single file (same for -k selector
   must follow the existing proposal/receipt pattern (`docs/specs/agent-tools.md` is the
   model). Discussion responses and model output can never write directly.
 - Sessions/cookies: `localhost` and `127.0.0.1` are different cookie hosts — be consistent.
-- Auth surface has **two credential paths and three identity roles**. `require_user`
+- Auth surface has **two credential paths and three identity roles**, plus an explicit
+  `users.is_agent` flag. `require_user`
   in `app/auth.py` accepts the session cookie first, then `Authorization: Bearer`; both
   resolve to the same account row. Members and owners can both use either path; the
   `/auth/tokens` mint + revoke endpoints additionally require the cookie path
   (`require_cookie_admin`) so a leaked Bearer cannot mint a replacement. Any new
-  cookie-only admin surface must follow this pattern. See `docs/specs/api-tokens.md`
+  cookie-only admin surface must follow this pattern. An account with `is_agent=1` is
+  the runner/agent identity: it may build and hand off, but `change_card_stage` refuses
+  Validation/Done for it on **both** credential paths, and it is never a workspace
+  admin (`scripts/provision_runner_agent.py`). See `docs/specs/api-tokens.md`
   and `docs/auth-model.md`.
 
 ## Git
 
-- Active branch: `feat/document-retrieval` (feature branches off `master`:
-  `feat/create-card`, `feat/prd-breakdown`, `feat/document-import`).
+- Current feature branch: `feat/boards-p2-scoping` (PR #13) — it also carries the
+  board-switching/privacy work. Feature branches were cut from different points; the
+  GitHub default branch is `feat/create-card`, `master` holds only the first commit.
 - Commit style: Conventional-Commits prefixes (`feat:` `fix:` `refactor:` `test:` `docs:`)
   with long descriptive messages explaining behavior changes and test counts.

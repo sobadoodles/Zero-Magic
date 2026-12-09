@@ -312,6 +312,11 @@ requires documented limitations.
   `docs/specs/board-switching.md`; locked by `tests/test_board_switching.py`
   (cross-board 404s, home-board fallback, two-board switching, project and
   profile-comment leakage) and `tests/browser/check_board_switching.py`.
+  **Agent identity (2026-12-09):** `users.is_agent` marks the runner account. It
+  is an ordinary account (never a workspace admin) and `change_card_stage` refuses
+  any move into **Validation** or **Done** for it on both credential paths — the
+  agent may build and hand off to Checks but cannot pass its own work. Locked by
+  `tests/test_agent_identity.py` and `tests/test_agent_provisioning.py`.
   **Cross-board references (2026-12-09):** a card cannot adopt another board's
   project (card create/update re-check the project through
   `validate_project(..., user)`), cannot depend on another board's card
@@ -329,7 +334,8 @@ requires documented limitations.
 - **Status:** **Fixed.** Locked by
   `tests/test_persistent_workspace.py::test_private_reads`,
   `::test_private_write`, `::test_invite_once_and_owner_permissions`,
-  `::test_csrf_guards`; `tests/test_board_switching.py`; per-feature 403 suites in `tests/test_prds.py`,
+  `::test_csrf_guards`; `tests/test_board_switching.py`;
+  `tests/test_agent_identity.py`; per-feature 403 suites in `tests/test_prds.py`,
   `tests/test_projects.py`, `tests/test_knowledge.py` (incl.
    `::test_replace_respects_ownership_and_keeps_importer`),
   `tests/test_assistant_actions.py::test_other_conversation_cannot_confirm`;
@@ -533,11 +539,17 @@ requires documented limitations.
   (`PATCH /cards/{id}/dependencies`) validate the *whole* prerequisite list —
   unknown ids, self-links, repeats and cycles are refused before the record
   changes, so a malformed request cannot leave the funnel unreachable.
+  The agent runner attributes its own commits by passing `GIT_AUTHOR_*` /
+  `GIT_COMMITTER_*` per command (and to the agent subprocess) instead of writing
+  `user.name`/`user.email` into the repository config — a worktree shares that
+  config, so the old approach re-authored every human commit (N-1).
 - **Status:** **Fixed.**
   `tests/test_persistent_workspace.py::test_batch_rolls_back_on_disk_failure`,
   `::test_concurrent_confirm_once`, `::test_legacy_import_and_consistent_backup`;
   `tests/test_assistant_actions.py::test_card_batch_rolls_back`,
   `::test_assignment_batch_rolls_back`;
+  `tests/test_runner.py::test_prepare_workspace_never_rewrites_the_shared_git_config`,
+  `::test_runner_identity_is_per_commit_and_does_not_touch_local_config`;
   `tests/test_cards.py::test_add_and_remove_prerequisites`,
   `::test_dependency_rejects_self_and_duplicates`,
   `::test_dependency_rejects_unknown_card`,

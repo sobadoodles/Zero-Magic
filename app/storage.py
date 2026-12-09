@@ -150,6 +150,11 @@ with connection() as db:
     CREATE INDEX IF NOT EXISTS runner_runs_card ON runner_runs(card_id, created_at);
     CREATE INDEX IF NOT EXISTS runner_runs_active ON runner_runs(card_id, status);
     ''')
+    # N-2: agent accounts are ordinary users with an explicit flag. Existing
+    # databases get the column here (idempotent); new ones must match.
+    user_columns = {row["name"] for row in db.execute("PRAGMA table_info(users)")}
+    if "is_agent" not in user_columns:
+        db.execute("ALTER TABLE users ADD COLUMN is_agent INTEGER NOT NULL DEFAULT 0")
 
 
 def load_table(name):

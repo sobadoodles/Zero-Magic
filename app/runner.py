@@ -63,6 +63,26 @@ def _from_origin_url(url: str) -> str | None:
     return f"{match.group(1)}/{match.group(2)}" if match else None
 
 
+def _default_base() -> str:
+    """The branch the runner should build on (N-3).
+
+    Prefer ``RUNNER_BASE``. Otherwise follow the repository's default branch
+    (``origin/HEAD``, e.g. ``feat/create-card`` in this repo) rather than the
+    hard-coded ``master`` that may hold only a throwaway first commit.
+    """
+    explicit = os.getenv("RUNNER_BASE")
+    if explicit:
+        return explicit
+    try:
+        ref = subprocess.run(["git", "-C", str(ROOT), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        if "/" in ref:
+            return ref.split("/", 1)[1]
+    except (subprocess.SubprocessError, OSError):
+        pass
+    return "master"
+
+
 def config() -> RunnerConfig:
     """Read runner settings from the environment (same ``load_dotenv`` as app.llm).
 
@@ -90,7 +110,7 @@ def config() -> RunnerConfig:
     return RunnerConfig(
         repo=repo,
         token=token,
-        base=os.getenv("RUNNER_BASE", "master"),
+        base=_default_base(),
         remote=os.getenv("RUNNER_REMOTE", "origin"),
         model=os.getenv("OPENCODE_MODEL"),
         timeout=float(os.getenv("RUNNER_TIMEOUT", "300")),
@@ -151,6 +171,7 @@ def agent_env() -> dict:
     env = sanitized_env()
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps(agent_policy())
     env["OPENCODE_DISABLE_PROJECT_CONFIG"] = "1"
+    env.update(_git_identity_env())  # an agent that commits gets the runner identity, not the operator's
     return env
 
 
@@ -308,8 +329,23 @@ def run_agent(prompt: str, wt_dir: Path, cfg: RunnerConfig, *, session: str | No
 
 # --- git / github ---------------------------------------------------------------
 
-def _git(*args) -> str:
-    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+def _git_identity_env() -> dict:
+    """Commit identity for the runner, passed per command (N-1).
+
+    A worktree shares the main repository's config, so ``git config user.name``
+    inside a worktree rewrites the *operator's* identity for the whole repo. We
+    never touch config: the identity travels in the environment of the commit (and
+    of the agent subprocess, which may commit itself).
+    """
+    name = os.getenv("RUNNER_GIT_NAME", "Zero Magic Runner")
+    email = os.getenv("RUNNER_GIT_EMAIL", "runner@zeromagic.local")
+    return {"GIT_AUTHOR_NAME": name, "GIT_AUTHOR_EMAIL": email,
+            "GIT_COMMITTER_NAME": name, "GIT_COMMITTER_EMAIL": email}
+
+
+def _git(*args, env: dict | None = None) -> str:
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True,
+                          env={**os.environ, **env} if env else None).stdout
 
 
 def _push_url(cfg: RunnerConfig) -> str:
@@ -335,9 +371,8 @@ def prepare_workspace(card_id: int, cfg: RunnerConfig) -> Path:
         _git("-C", str(ROOT), "worktree", "remove", "--force", str(wt_dir))
     # -B resets the branch from base, so a re-run after a partial failure starts clean.
     _git("-C", str(ROOT), "worktree", "add", str(wt_dir), "-B", branch, cfg.base)
-    # Attribute commits to the runner identity, not the operator's global git config.
-    _git("-C", str(wt_dir), "config", "user.name", os.getenv("RUNNER_GIT_NAME", "Zero Magic Runner"))
-    _git("-C", str(wt_dir), "config", "user.email", os.getenv("RUNNER_GIT_EMAIL", "runner@zeromagic.local"))
+    # No `git config user.*` here: a worktree shares the main repo's config, so
+    # writing it here would re-author every human commit (N-1, docs/backlog.md).
     return wt_dir
 
 
@@ -351,7 +386,8 @@ def commit_and_push(wt_dir: Path, card: dict, cfg: RunnerConfig) -> str:
     """
     _git("-C", str(wt_dir), "add", "-A")
     if _changed(wt_dir) > 0:
-        _git("-C", str(wt_dir), "commit", "-m", f"card {card['id']}: {card.get('title', 'change')}")
+        _git("-C", str(wt_dir), "commit", "-m", f"card {card['id']}: {card.get('title', 'change')}",
+             env=_git_identity_env())
     ahead = _git("-C", str(wt_dir), "rev-list", "--count", f"{cfg.base}..HEAD").strip()
     if ahead in ("", "0"):
         raise RunnerError("noop", "the agent produced no changes on the branch")

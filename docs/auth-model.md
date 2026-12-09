@@ -15,6 +15,7 @@ each of those has two credential paths.
 | **Owner** | `users.is_admin = 1` (`app/storage.py:60`) — exactly one row, seeded by `POST /auth/setup` (`app/auth.py:116–138`) | **Cookie** `zero_magic_session` or **Bearer** `Authorization: Bearer <api_token>`; both resolve to the same `users` row | All member powers **plus** invitations, people creation, any-record override, minting / listing / revoking API tokens (mint + revoke additionally require the cookie path), and **implicit Leader of every board** |
 | **Leader** | `board_members.role = 'leader'` for one `team_board` — appointed by that board's owner | Cookie or Bearer, same as any account | Member powers **plus** approve/reject join requests, appoint or demote leaders (never the owner), and reassign cards on that board |
 | **Member** | `users.is_admin = 0` — any second account via `POST /auth/accept-invite` (`auth.py:358`) **or** self-serve `POST /auth/register` (`auth.py::register`, which also creates the person profile in the same transaction) | Cookie (Bearer minting is admin-only, so members never have tokens) | Board use: cards, comments, briefs, projects, knowledge — with per-record ownership gates |
+| **Runner agent** | `users.is_agent = 1` (a Member, **never** an admin) — created/converted by `scripts/provision_runner_agent.py`; `RUNNER_AGENT_USER_ID` tells the worker which account to write back as | Bearer API token (seeded by the provisioning script) or cookie | Member powers on its boards **except** it can never move a card into **Validation** or **Done** (`app/cards.py::change_card_stage` returns 403 on both paths). Build only; a human validates |
 | **Agent (assistant)** | No account. Model calls run *under the signed-in user's session* inside `app/assistant.py` | Cannot present credentials of any kind | Only **stages** writes as proposals; the human's own confirm finalises them |
 
 The design law (AGENTS.md / CLAUDE.md / ADR-001) is that the agent is a
@@ -59,7 +60,9 @@ assignee) so ids cannot be probed; the persisted per-user selection decides
 which board `GET /cards` lists and which board a new card is stamped with (see
 "Team boards" below). There is still **no per-card privacy inside a board**
 (PROJECT-KNOWLEDGE.md §5 non-goal). Comment author is server-controlled;
-sending `author`/`author_id` in the payload is a 422.
+sending `author`/`author_id` in the payload is a 422. `PATCH /cards/{id}/stage`
+refuses `Validation` and `Done` for `is_agent` accounts (403) on both credential
+paths; humans still make those moves.
 
 ### People (`/api/v1/people`)
 
